@@ -30,7 +30,27 @@ function climbHill() {
   if (!HILL) HILL = { a: dist + 8, b: Infinity, climb: true };
 }
 function heightAt(w) { if (!HILL) return 0; if (HILL.climb) return CLIMB * (rampUp(w - HILL.a) - rampUp(w - HILL.b + CLIMB_EASE)) + .55 * Math.sin(w / 23) * smooth(Math.min(w - HILL.a, HILL.b - w) / 60); const k = smooth(Math.min(w - HILL.a, HILL.b - w) / 90), x = w - HILL.a; return k * (3.2 * Math.sin(x / 55) + .5 * Math.sin(x / 27)); }
-const hillY = d => HILL ? heightAt((G.dist || 0) + d) - heightAt(G.dist || 0) : 0;
+/* the road, the ground and the canyon ask for the same heights thousands of times a frame: each is worked out once,
+   every half metre, and read off in between */
+const HT = { hill: null, b: 0, dist: 0, base: 0, y: new Float64Array(1200) };
+function hillY(d) {
+  if (!HILL) return 0;
+  const dist = G.dist || 0;
+  if (HT.hill !== HILL || HT.b !== HILL.b || HT.dist !== dist) { HT.hill = HILL; HT.b = HILL.b; HT.dist = dist; HT.base = heightAt(dist); HT.y.fill(NaN); }
+  const t = (d + 64) * 2, i = Math.floor(t);
+  if (i < 0 || i > 1198) return heightAt(dist + d) - HT.base;
+  const y = HT.y, a = y[i] === y[i] ? y[i] : (y[i] = heightAt(dist + i / 2 - 64)), c = y[i + 1] === y[i + 1] ? y[i + 1] : (y[i + 1] = heightAt(dist + (i + 1) / 2 - 64));
+  return a + (c - a) * (t - i) - HT.base;
+}
+/* the shape of the rock at each step stays the same while it is in view */
+function rockAt(s, profile, w) {
+  if (w % CAN_STEP) return profile(s, w);
+  if (s.cb !== s.b) { s.cb = s.b; s.cache = [new Map(), new Map()]; }
+  const m = s.cache[profile === canyonProfile ? 0 : 1];
+  let p = m.get(w);
+  if (!p) { if (m.size > 200) m.clear(); m.set(w, p = profile(s, w)); }
+  return p;
+}
 /* lifts the separate things standing on the road for the one picture, so that all the game's own sums stay flat */
 function hillRender() {
   if (!HILL) return renderer.render(scene, camera);
@@ -94,6 +114,33 @@ function canyonMeshes() {
   const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: t, vertexColors: true, side: THREE.DoubleSide })); mesh.frustumCulled = false; scene.add(mesh);
   return { mesh, deco: {} };
 }
+/* one side of the gorge, row by row. Written straight into the sheet's own arrays: making a little list for every
+   corner of every face, sixty times a second, was what made this road uneven */
+const ROCK_CORNERS = [[[0, 1, 2], [0, 2, 3]], [[0, 1, 3], [1, 2, 3]]];
+const RX4 = new Float64Array(4), RY4 = new Float64Array(4), RZ4 = new Float64Array(4), RU4 = new Float64Array(4), RV4 = new Float64Array(4);
+function layRock(B, s, profile, flip, R, dist) {
+  const Q = B.P, C = B.C, U = B.U;
+  let a = rockAt(s, profile, R[0]);
+  for (let i = 0; i + 1 < R.length; i++) {
+    const w0 = R[i], w1 = R[i + 1], b = rockAt(s, profile, w1), id = Math.round(w0 / CAN_STEP);
+    const d0 = w0 - dist, d1 = w1 - dist, x0 = curveX(d0), x1 = curveX(d1), h0 = hillY(d0), h1 = hillY(d1);
+    for (let c = 0; c + 1 < a.length; c++) {
+      if (B.i + 18 > Q.length) return;
+      const m = a[c], n = a[c + 1], o = b[c + 1], p = b[c];
+      RX4[0] = x0 + flip * m[0]; RY4[0] = m[1] + h0; RZ4[0] = -d0; RX4[1] = x0 + flip * n[0]; RY4[1] = n[1] + h0; RZ4[1] = -d0;
+      RX4[2] = x1 + flip * o[0]; RY4[2] = o[1] + h1; RZ4[2] = -d1; RX4[3] = x1 + flip * p[0]; RY4[3] = p[1] + h1; RZ4[3] = -d1;
+      RU4[0] = m[0] / 12; RU4[1] = n[0] / 12 + n[1] / 9; RU4[2] = o[0] / 12 + o[1] / 9; RU4[3] = p[0] / 12; RV4[0] = RV4[1] = w0 / 12; RV4[2] = RV4[3] = w1 / 12;
+      const sh = c === 0 || c === a.length - 2 ? 1 : .9 + hash(id, c) * .17;
+      const two = ROCK_CORNERS[(id + c) % 2 ? 0 : 1];
+      for (let t = 0; t < 2; t++) for (let v = 0; v < 3; v++) {
+        const q = two[t][v], col = (q === 0 ? m : q === 1 ? n : q === 2 ? o : p)[2], at = B.i;
+        Q[at] = RX4[q]; Q[at + 1] = RY4[q]; Q[at + 2] = RZ4[q]; C[at] = col[0] * sh; C[at + 1] = col[1] * sh; C[at + 2] = col[2] * sh; B.i = at + 3;
+        U[B.j++] = RU4[q]; U[B.j++] = RV4[q];
+      }
+    }
+    a = b;
+  }
+}
 function updateCanyon() {
   if (!CANYON.length) { if (canyonParts && canyonParts.mesh.visible) { canyonParts.mesh.visible = false; for (const k in canyonParts.deco) { scene.remove(canyonParts.deco[k]); delete canyonParts.deco[k]; } } return; }
   if (!canyonParts) canyonParts = canyonMeshes();
@@ -103,20 +150,8 @@ function updateCanyon() {
   for (const s of CANYON) {
     const lo = Math.max(s.a, near), hi = Math.min(s.b, far); if (hi <= lo) continue;
     const R = [lo]; for (let w = Math.floor(lo / CAN_STEP + 1) * CAN_STEP; w < hi - .05; w += CAN_STEP) R.push(w); R.push(hi);
-    for (const [profile, flip] of [[canyonProfile, s.side], [wallProfile, -s.side]]) {
-      const P = (w, p) => { const d = w - dist; return [curveX(d) + flip * p[0], p[1] + hillY(d), -d]; };
-      let a = profile(s, R[0]);
-      for (let i = 0; i + 1 < R.length; i++) {
-        const w0 = R[i], w1 = R[i + 1], b = profile(s, w1), id = Math.round(w0 / CAN_STEP);
-        for (let c = 0; c + 1 < a.length; c++) {
-          const p = [P(w0, a[c]), P(w0, a[c + 1]), P(w1, b[c + 1]), P(w1, b[c])], sh = c === 0 || c === a.length - 2 ? 1 : .9 + hash(id, c) * .17;
-          const col = [a[c][2], a[c + 1][2], b[c + 1][2], b[c][2]].map(v => v.map(x => x * sh));
-          const uv = [[a[c][0] / 12, w0 / 12], [a[c + 1][0] / 12 + a[c + 1][1] / 9, w0 / 12], [b[c + 1][0] / 12 + b[c + 1][1] / 9, w1 / 12], [b[c][0] / 12, w1 / 12]];
-          for (const t of (id + c) % 2 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]]) B.tri(t.map(n => p[n]), t.map(n => col[n]), t.map(n => uv[n]));
-        }
-        a = b;
-      }
-    }
+    layRock(B, s, canyonProfile, s.side, R, dist);
+    layRock(B, s, wallProfile, -s.side, R, dist);
     /* rock towers on the valley floor, buttes and cactus on the far rim: one group every 22 m */
     for (let k = Math.ceil((s.a + CAN_FADE * .7) / 22); k * 22 < Math.min(s.b - CAN_FADE * .7, far); k++) {
       const w = k * 22; if (w < near) continue;

@@ -60,7 +60,7 @@ function setCharacter(name) {
 /* ---------- world objects ---------- */
 const curveX = d => G.bend * Math.pow(clamp(d, 0, 140) / 60, 2) * 14;
 function add(kind, type, lane, d, mesh, extra = {}) { const o = { kind, type, lane, d, y: 0, mesh, ...extra }; o.prev = d; scene.add(mesh); objs.push(o); return o; }
-function remove(o) { o.dead = true; scene.remove(o.mesh); }
+function remove(o) { o.dead = true; scene.remove(o.mesh); if (o.type === 'bridge' && o.mesh.traverse) o.mesh.traverse(m => { if (m.geometry && m.geometry.own) m.geometry.dispose(); }); }
 function clearAll() { for (const a of [objs, scenery, parts, shots, bandits]) { for (const o of a) scene.remove(o.mesh); a.length = 0; } }
 /* how far the ground is raised at this distance ahead of the runner */
 const riseAt = (d, x) => G.cross && !G.cross.landed && !G.cross.jumping && !G.cross.falling && Math.abs(x / LANE - G.cross.lane) <= .7 ? riseHeight(G.cross.d - d) : 0;
@@ -76,6 +76,10 @@ function addPickup(type, lane, d, y = .8) {
   return add('pickup', type, lane, d, m, { y: type === 'bike' || type === 'horse' ? 0 : y });
 }
 function coinRow(lane, d, n = 6, y = .8) { for (let i = 0; i < n; i++) if (!inGap(d + i * 1.8, 0)) addPickup('coin', lane, d + i * 1.8, y); }
+
+const exhaustMesh = () => prop('exhaust', b => b.ball(0, 0, 0, .06, .06, .06, '#8d8a86', 5, 4), 'smoke');
+/* what a ride leaves on the ground: a tyre line, or a pair of hoof prints */
+const markMesh = ride => prop('mark' + ride, b => { if (ride === 'bike') b.box(0, 0, 0, .14, .01, 1.1, '#7a4a2a'); else { b.box(-.18, 0, 0, .16, .01, .2, '#7a4a2a'); b.box(.18, 0, .35, .16, .01, .2, '#7a4a2a'); } }, 'smoke');
 
 /* ---------- spawning ---------- */
 const bridgeNear = (d, m) => objs.some(o => o.kind === 'bridge' && Math.abs(o.d - d) < 17 + m);
@@ -684,9 +688,9 @@ function update(dt) {
   updateObjects(t, step); updateDog(t, step); updateEffects(t, step);
   /* ride effects */
   const grounded = G.y < .05;
-  if (G.ride === 'bike' && Math.random() < t * 12) effect(prop('exhaust', b => b.ball(0, 0, 0, .06, .06, .06, '#8d8a86', 5, 4), 'smoke'), G.x + .22, G.y + .25, 1.2, rand(-.1, .2), rand(.1, .4), 1.2, .35, 1.6);
+  if (G.ride === 'bike' && Math.random() < t * 12) effect(exhaustMesh(), G.x + .22, G.y + .25, 1.2, rand(-.1, .2), rand(.1, .4), 1.2, .35, 1.6);
   if (G.ride && grounded && Math.random() < t * 30) effect(puff(G.ride === 'bike' ? '#cfcac0' : '#e3c08a'), G.x + rand(-.3, .3), .15, .8, 0, rand(.2, .8), 0, .5, 2);
-  if (G.ride === 'horse' && grounded && Math.random() < t * 14) effect(prop('mark' + G.ride, b => { if (G.ride === 'bike') b.box(0, 0, 0, .14, .01, 1.1, '#7a4a2a'); else { b.box(-.18, 0, 0, .16, .01, .2, '#7a4a2a'); b.box(.18, 0, .35, .16, .01, .2, '#7a4a2a'); } }, 'smoke'), G.x, .025, .5, 0, 0, 0, 1, 0);
+  if (G.ride === 'horse' && grounded && Math.random() < t * 14) effect(markMesh(G.ride), G.x, .025, .5, 0, 0, 0, 1, 0);
   if (G.flight > 0 && !(C && C.jumping) && Math.random() < t * 40) effect(puff('#d9d5cc'), G.x + rand(-.2, .2), G.y + .3, 1.4, 0, 0, 2, .6, 3);
   const floor = riseAt(0, G.x);
   if (G.slide > 0 && !G.ride && G.flight <= 0 && G.y - floor < .05 && !(C && C.jumping)) slideDust(t, floor);

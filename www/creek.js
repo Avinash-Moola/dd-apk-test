@@ -48,12 +48,24 @@ function creekMeshes() {
   return { bank, water, foam, all: [bank, water, foam], deco: {} };
 }
 
+/* one normal a triangle, worked out in place: the library's own way makes thousands of little objects each frame */
+function flatNormals(g, used) {
+  const P = g.attributes.position.array, N = g.attributes.normal.array;
+  for (let i = 0; i < used; i += 9) {
+    const ax = P[i+6] - P[i+3], ay = P[i+7] - P[i+4], az = P[i+8] - P[i+5], bx = P[i] - P[i+3], by = P[i+1] - P[i+4], bz = P[i+2] - P[i+5];
+    let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx;
+    const l = Math.sqrt(x * x + y * y + z * z) || 1; x /= l; y /= l; z /= l;
+    for (let k = i; k < i + 9; k += 3) { N[k] = x; N[k+1] = y; N[k+2] = z; }
+  }
+  g.attributes.normal.needsUpdate = true;
+}
 /* writes triangles into a mesh, then blanks whatever is left over */
 function filler(mesh) {
   const g = mesh.geometry, P = g.attributes.position.array, C = g.attributes.color.array, U = g.attributes.uv.array; let i = 0, j = 0;
   return {
+    P, C, U, get i() { return i; }, set i(v) { i = v; }, get j() { return j; }, set j(v) { j = v; },
     tri(p, cols, uvs) { if (i + 9 > P.length) return; for (let v = 0; v < 3; v++) { P[i] = p[v][0]; P[i+1] = p[v][1]; P[i+2] = p[v][2]; const c = cols.length === 3 && cols[0].length ? cols[v] : cols; C[i] = c[0]; C[i+1] = c[1]; C[i+2] = c[2]; i += 3; U[j++] = uvs ? uvs[v][0] : 0; U[j++] = uvs ? uvs[v][1] : 0; } },
-    done() { P.fill(0, i); for (const k of ['position', 'color', 'uv']) g.attributes[k].needsUpdate = true; g.computeVertexNormals(); }
+    done() { P.fill(0, i); for (const k of ['position', 'color', 'uv']) g.attributes[k].needsUpdate = true; flatNormals(g, i); }
   };
 }
 

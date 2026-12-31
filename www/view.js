@@ -275,17 +275,32 @@ function frame(dt) {
   updateCamera(dt); updateHUD();
   hillRender();
 }
+/* a steady pace matters more than the last bit of sharpness: when frames come slowly, fewer pixels are drawn */
+function keepPace() {
+  const top = Math.min(devicePixelRatio || 1, 2), floor = Math.min(top, 1);
+  let ratio = top, slow = 0, fast = 0, ceiling = top;
+  const set = r => { ratio = r; renderer.setPixelRatio(r); resize.w = 0; resize(); };
+  return fps => {
+    if (G.mode !== 'play' || G.cine || G.roar || document.hidden) { slow = fast = 0; return; }
+    slow = fps < 50 ? slow + 1 : 0; fast = fps > 57 ? fast + 1 : 0;
+    if (slow >= 2 && ratio > floor) { ceiling = Math.max(floor, ratio - .25); set(ceiling); slow = 0; }
+    else if (fast >= 40 && ratio < ceiling) { set(Math.min(ceiling, ratio + .25)); fast = 0; }
+  };
+}
 async function boot() {
   try {
     if (!window.THREE) throw new Error('The 3D library did not load. Check your connection and reload.');
     RAW = await (await fetch('models.json')).json();
     PROPS = await (await fetch('props.json')).json();
     for (const n of ['road', 'sand', 'atlas', 'water']) DIRT[n] = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('The road could not be loaded.')); i.src = n + '.jpg'; });
+    await Promise.race([document.fonts.load('40px "Lilita One"').catch(() => {}), new Promise(ok => setTimeout(ok, 2500))]);   /* signs are painted with it */
     initScene(); setCharacter(who); toMenu(); bind(); toggles();
+    await warmUp(p => { $('loading').textContent = `Saddling up… ${Math.min(99, p * 100 | 0)}%`; });
     $('loading').hidden = true;
     let last = performance.now();
     let frames = 0, since = last;
-    const loop = now => { frames++; if (now - since >= 500) { $('fps').textContent = Math.round(frames * 1000 / (now - since)) + ' FPS'; frames = 0; since = now; }
+    const sharp = keepPace();
+    const loop = now => { frames++; if (now - since >= 500) { const fps = frames * 1000 / (now - since); $('fps').textContent = Math.round(fps) + ' FPS'; sharp(fps); frames = 0; since = now; }
       const dt = Math.min(.033, Math.max(0, (now - last) / 1000)); last = now; frame(dt); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   } catch (e) { $('loading').textContent = e.message || 'The game could not start.'; console.error(e); }
