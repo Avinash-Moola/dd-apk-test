@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dune Dash</title>
+<meta name="claude:search" content="A three-lane Wild West endless runner in low-poly 3D. Run, jump and slide as a cowboy or cowgirl, ride motorcycles and horses, fight bandits and charging animals, and leap canyons, rivers and trains across seven streets. Similar in genre to lane-based runners.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#1d0f08;font-family:"Lilita One",Impact,system-ui,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#view{position:fixed;inset:0;background:#aedbf7}#c{width:100%;height:100%;display:block;touch-action:none}
+[hidden]{display:none!important}
+#hud{position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);pointer-events:none;text-shadow:0 2px 0 #3a1a08,0 0 6px #0007}
+#hud>*{position:absolute}#hud button{pointer-events:auto}
+#left{top:10px;left:10px;display:flex;flex-direction:column;gap:7px;width:132px}#score{font-size:30px}
+#right{top:10px;right:10px;text-align:right;font-size:18px;display:flex;flex-direction:column;gap:3px}#street{font-size:13px;max-width:42vw}
+#pausebtn{top:10px;left:50%;transform:translateX(-50%);width:44px;height:40px;padding:0}
+.bar{position:relative;height:20px;border:3px solid #2b1206;border-radius:9px;background:#0006;overflow:hidden;font-size:11px}
+.bar i{position:absolute;left:0;top:0;bottom:0;background:#19b7a6}#ridebar i{background:#f5b41f}
+.bar span{position:relative;display:block;text-align:center;line-height:14px}
+#mid{top:60px;left:8px;right:8px;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center}
+#mid{margin-top:34px}
+#banner{background:#2b1206d9;border-radius:12px;padding:6px 14px;font-size:16px}
+#boss{width:min(260px,80vw)}#boss .bar{margin-top:3px}#bossfill{background:#e2402c!important}
+#weapon{right:14px;bottom:18px;min-width:110px;min-height:64px;font-size:19px;background:#f5b41f}
+#dogbtn{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:66px;height:66px;min-width:0;min-height:0;padding:4px;border:0;border-radius:50%;pointer-events:auto;touch-action:none;background:conic-gradient(#f5b41f var(--p,100%),#4a4a50 0)}
+#dogbtn:active{transform:translateY(-48%)}#dogbtn svg{display:block;width:100%;height:100%;background:#0b0b0d;border-radius:50%}
+#dogbtn.rest{opacity:.5}#dogbtn.on{box-shadow:0 0 12px #ffd257}
+#dev{left:10px;bottom:14px;display:flex;gap:6px}#dev button{font-size:11px;padding:5px 8px;opacity:.7}
+button{font-family:inherit;font-size:17px;color:#fff;background:#ee6c4d;border:3px solid #2b1206;border-radius:14px;box-shadow:0 4px 0 #2b1206;padding:9px 16px;cursor:pointer;text-shadow:0 2px 0 #2b1206}
+button:active{transform:translateY(2px);box-shadow:0 2px 0 #2b1206}#pausebtn:active{transform:translate(-50%,2px)}
+button:focus-visible{outline:3px solid #fff}button[aria-pressed=true]{background:#1f9e90}
+.screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:10px;padding:calc(18px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));text-align:center;text-shadow:0 2px 0 #3a1a08;overflow:auto}
+h1{margin:0;font-size:clamp(46px,13vw,76px);font-weight:400;color:#ffd35a;line-height:1;text-shadow:0 5px 0 #7a2a0c}
+.help{font-size:13px;margin:6px 0 0;font-family:system-ui,sans-serif;font-weight:700}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.row button{font-size:14px}
+.pick{min-width:128px;background:#8a5a36;font-size:18px!important}.pick[aria-pressed=true]{background:#f5b41f}
+.primary{font-size:24px;padding:13px 34px}
+#pause,#over{justify-content:center;background:#2b1206bb}
+#result{display:flex;flex-direction:column;gap:6px;max-width:320px}.big{font-size:50px;font-weight:400;color:#ffd35a}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#c9603a;font-size:24px;text-align:center;padding:20px}
+</style>
+</head>
+<body>
+<div id="view"><canvas id="c" aria-label="Game view. Swipe to move, tap to use a weapon."></canvas></div>
+
+<div id="hud" hidden>
+  <div id="left"><div id="score">0</div><div class="bar" id="focusbar" hidden><i></i><span>FOCUS</span></div><div class="bar" id="ridebar" hidden><i></i><span>RIDE</span></div></div>
+  <div id="right"><div id="coins">● 0</div><div id="diamonds">◆ 0</div><div id="street"></div></div>
+  <button id="pausebtn" aria-label="Pause">❚❚</button>
+  <div id="mid"><div id="banner" hidden></div><div id="boss" hidden><div id="bossname"></div><div class="bar"><i id="bossfill"></i><span></span></div></div></div>
+  <button id="weapon" hidden></button>
+  <button id="dogbtn" class="ready" aria-label="Call the dog" title="Call the dog (E)"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="33" r="25" fill="none" stroke="#55565c" stroke-width="2"/><path d="M17 4 27 22 37 22 47 4 49 27 44 36 39 55 32 59 25 55 20 36 15 27Z" fill="#3d3c43"/><path d="M19 10 25 23 19 27ZM45 10 39 23 45 27Z" fill="#1c1b20"/><path d="M27 22 32 26 37 22 35 40 32 42 29 40Z" fill="#56545d"/><path d="M22 31 29 33.5 27 36.5 23 35ZM42 31 35 33.5 37 36.5 41 35Z" fill="#ffc21e"/><path d="M27 42 32 40 37 42 38 52 32 56 26 52Z" fill="#8a5a36"/><path d="M27.5 46 32 44 36.5 46 34.5 50 29.500 50Z" fill="#0d0c0f"/></svg></button>
+  <div id="dev"><button id="cheat" aria-pressed="false" title="Testing only: immunity and automatic jumps">Cheat</button><button id="focusdev" title="Testing only: first-person view">Focus</button></div>
+</div>
+
+<div class="screen" id="menu" hidden>
+  <div><h1>Dune Dash</h1><p class="help">Swipe to change lane, jump and slide · Tap to use a weapon<br>Keys: arrows or WASD, F to fire, P to pause</p></div>
+  <div style="display:flex;flex-direction:column;gap:14px;align-items:center">
+    <div class="row"><button class="pick" id="p-cowgirl">Cowgirl</button><button class="pick" id="p-cowboy">Cowboy</button></div>
+    <button class="primary" id="start">Start running</button>
+    <div class="row"><button data-toggle="music"></button><button data-toggle="sfx"></button><button data-toggle="daynight"></button></div>
+  </div>
+</div>
+
+<div class="screen" id="pause" hidden>
+  <h1>Paused</h1><button class="primary" id="resume">Resume</button>
+  <div class="row"><button data-toggle="music"></button><button data-toggle="sfx"></button></div>
+</div>
+
+<div class="screen" id="over" hidden>
+  <h1>Game over</h1><div id="result"></div>
+  <button class="primary" id="cont" hidden>Continue</button>
+  <button class="primary" id="again">Run again</button>
+  <button id="tomenu">Menu</button>
+</div>
+
+<div id="loading">Saddling up…</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="core.js"></script>
+<script src="world.js"></script>
+<script src="scenery.js"></script>
+<script src="audio.js"></script>
+<script src="game.js"></script>
+<script src="view.js"></script>
+</body>
+</html>
