@@ -52,9 +52,24 @@ function updateRoad() {
   const gap = C && C.variant !== 'train' ? [C.d, C.d + C.len] : br && br.d + RIVER > -30 ? [Math.max(-30, br.d - RIVER), br.d + RIVER] : null;
   laySurface(roadMesh, -14, 173, 6, .015, 24, 12, 1);
   if (gap) cutRoad(gap[0], gap[1]);
-  laySurface(ground[0], -30, gap ? gap[0] : 330, 150, 0, 12, 12, gap ? 1 : 1.5);
+  layGround(ground[0], -30, gap ? gap[0] : 330, gap ? 1 : 1.5);
   ground[1].visible = !!gap;
-  if (gap) laySurface(ground[1], gap[1], gap[1] + 320, 150, 0, 12, 12, 1.5);
+  if (gap) layGround(ground[1], gap[1], gap[1] + 320, 1.5);
+  shapeRoad();
+  updateCreek();
+  updateCanyon();
+  updateForest();
+  updateFolk();
+}
+/* the road stops at the edge of a drop or a river, and follows the hills */
+function shapeRoad() {
+  const P = roadMesh.geometry.attributes.position.array;
+  for (let i = 0; i < P.length; i += 3) {
+    const d = -P[i + 2], side = voidSide(d);
+    if (side) { const c = curveX(d), x = (P[i] - c) * side, e = edgeAt(d); if (x > e - .12) P[i] = c + side * (e - .12); }
+    P[i + 1] += hillY(d);
+  }
+  roadMesh.geometry.attributes.position.needsUpdate = true;
 }
 /* collapses or trims the road rows that lie over a gap */
 function cutRoad(from, to) {
@@ -67,16 +82,16 @@ function cutRoad(from, to) {
   for (let k = 0; k < cols * rows * 6; k += 6) { let lo = 1e9, hi = -1e9; for (let i = 0; i < 6; i++) { const d = -P[(k + i) * 3 + 2]; lo = Math.min(lo, d); hi = Math.max(hi, d); } if (lo <= from + 1e-3 && hi >= to - 1e-3) for (let i = 1; i < 6; i++) for (let a = 0; a < 3; a++) P[(k + i) * 3 + a] = P[k * 3 + a]; }
 }
 function animatePlayer(dt) {
-  const C = G.cross, focus = G.focusOn;
-  horse.mesh.visible = G.ride === 'horse' && !focus; bike.visible = G.ride === 'bike' && !focus; pack.visible = G.flight > 0;
-  player.mesh.visible = !focus && !(G.safe > 0 && G.safe < 3.1 && !(C && C.jumping) && G.mode === 'play' && !G.ride && (performance.now() / 90 | 0) % 2);
+  const C = G.cross, focus = fpOn();
+  horse.mesh.visible = G.ride === 'horse'; bike.visible = G.ride === 'bike'; pack.visible = G.flight > 0 && !focus;
+  player.mesh.visible = !focus && !cineHides() && !(G.safe > 0 && G.safe < 3.1 && !(C && C.jumping) && G.mode === 'play' && !G.ride && (performance.now() / 90 | 0) % 2);
   const t = G.mode === 'paused' ? 0 : dt * G.timescale, k = Math.min(1, t * 18);
   let yaw = 0, mode = 'run', root = null, r;
   if (G.mode === 'dying' || G.mode === 'over') mode = 'down';
   if (C && C.falling) mode = C.variant === 'train' ? 'down' : 'fall';
   if (G.ride === 'horse') {
     const hm = G.y > .25 && !(C && !C.landed && !C.jumping) ? 'jump' : 'run';
-    root = poseHorse(horse, hm, G.ph, G.vy);
+    root = poseHorse(horse, hm, G.ph, G.vy); FP.seat = root;
     mode = G.slide > 0 ? 'duck' : 'saddle';
   } else if (G.ride === 'bike') {
     bike.userData.wheels.forEach(w => w.rotation.x += t * G.speed / .32);
@@ -94,6 +109,7 @@ function animatePlayer(dt) {
     if (A.w === 'gun') { out.RightUpperArm = [-1.62 - .35 * Math.max(0, 1 - p * 3), 0, -.08]; out.RightLowerArm = [-.05, 0, 0]; out.RightHand = [0, 0, 0]; }
     else { out.RightUpperArm = [lerp(-3, -.6, Math.min(1, p * 1.6)), 0, lerp(-.6, .1, p)]; out.RightLowerArm = [lerp(-1.6, -.1, p), 0, 0]; }
   }
+  if (driving() && root) root = buddySeat(out, root, G.slide > 0);
   if (root) player.apply(out, [root[0], root[1], root[2]]);
   else if (mode === 'run') { const h = runHeight(player, G.ph / TAU); player.solve(out, [0, 0, 0]); const floor = -player.lowest(); player.apply(out, [0, Math.max(floor, lerp(floor, h, player.blend)), 0]); }
   else if (mode === 'fly') player.apply(out, [0, .9, 0]);
@@ -126,26 +142,27 @@ function updateCamera(dt) {
     /* a fall is watched from out over the gap, so the near rim never hides it */
     if (C.falling) { pos = [C.side * 15, 7, center + 2.5]; look = [0, Math.min(0, G.y * .8), center]; }
   } else if (C && C.landed && C.d > -60) k = Math.min(1, dt * 3);
-  if (G.focusOn) { pos = [G.x, (G.ride ? 2.35 : 1.68) + G.y - (G.slide > 0 ? .7 : 0), -.1]; look = [G.x + curveX(30) * .7, pos[1] - 1.1, -16]; k = Math.min(1, dt * 14); }
   if (G.flight > 0 && !(C && C.jumping)) { pos = [px, 5.6, 6]; look[1] = 2.6; }
-  if (G.mode === 'menu') { pos = [0, 1.9, -6.4]; look = [0, .9, 0]; fov = portrait ? 44 : 36; k = 1; }
-  for (const [i, a] of ['x', 'y', 'z'].entries()) { camPos[a] += (pos[i] - camPos[a]) * (a === 'x' || sideBlend || G.focusOn || G.mode === 'menu' || (C && (C.jumping || C.falling || C.trail)) ? k : Math.min(1, dt * 3)); camLook[a] += (look[i] - camLook[a]) * k; }
+  let roll = 0;
+  if (fpOn() || (G.roar && G.focusOn)) { const e = fpCamera(); pos = e.pos; look = e.look; roll = e.roll; k = Math.min(1, dt * 16); fov += Math.min(5, Math.max(0, G.speed - 12) * .25); }
+  if (G.mode === 'menu') { pos = [0, 1.9, -7.4]; look = [0, .12, 0]; fov = portrait ? 44 : 36; k = 1; }
+  const up = roarCamera({ pos, look, fov });
+  if (up) { pos = up.pos; look = up.look; fov = up.fov; k = 1; roll = 0;
+    /* nothing else in the way of the animal */
+    if (roarW() > .3) for (const o of objs) if (o !== G.roar.prey && o.kind !== 'pickup' && Math.abs(o.lane * LANE - G.roar.x - G.roar.side * 1.5) < 2 && Math.abs(o.d - G.roar.at) < 9) o.mesh.visible = false;
+    /* nor pass through the camera on its way there */
+    for (const o of objs) if (o.kind === 'obstacle' && o !== G.roar.prey && Math.abs(-o.d - pos[2]) < 3 && pos[1] < 3.6) o.mesh.visible = false; }
+  const shot = cineCamera();
+  if (shot) { pos = shot.pos; look = shot.look; fov = shot.fov; roll = 0; k = shot.k;
+    /* nothing may stand between the camera and the fall */
+    if (shot.clear !== null) { for (const o of objs) if (o.kind !== 'pickup' && Math.abs(o.d - shot.clear) < 6) o.mesh.visible = false;
+      for (const s of scenery) if (Math.abs(s.d - shot.clear + 2) < 12 && s.x * G.cine.side > 0 && Math.abs(s.x) < 20) s.mesh.visible = false; } }
+  for (const [i, a] of ['x', 'y', 'z'].entries()) { camPos[a] += (pos[i] - camPos[a]) * (a === 'x' || sideBlend || shot || up || fpOn() || G.mode === 'menu' || (C && (C.jumping || C.falling || C.trail)) ? k : Math.min(1, dt * 3)); camLook[a] += (look[i] - camLook[a]) * k; }
+  if (fpOn() && Math.abs(pos[0] - camPos.x) < .9) camPos.x = pos[0];   /* no sideways lag, so the handlebar stays in the hands */
   camFov += (fov - camFov) * k;
-  camera.position.set(camPos.x, camPos.y, camPos.z); camera.lookAt(camLook.x, camLook.y, camLook.z);
+  camera.position.set(camPos.x, camPos.y, camPos.z); camera.lookAt(camLook.x, camLook.y, camLook.z); if (roll && camera.rotateZ) camera.rotateZ(roll);
   if (Math.abs(camera.fov - camFov) > .05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
-  /* first-person props */
-  fpv.visible = G.focusOn;
-  if (G.focusOn) {
-    const u = fpv.userData, b = Math.sin(G.ph) * .012, riding = !!G.ride, w = G.weapon || (G.anim && G.anim.w), sx = Math.min(.28, camera.aspect * .32);
-    u.bar.visible = G.ride === 'bike'; u.reins.visible = G.ride === 'horse';
-    u.bar.position.set(0, -.25 + b, -.7); u.bar.scale.set(.75, .75, .75); u.reins.position.set(0, -.36 + b, -.6);
-    u.l.scale.set(.66, .66, .66); u.r.scale.set(.66, .66, .66);
-    const kick = G.anim ? Math.max(0, 1 - G.anim.t * 6) * .12 : 0;
-    const grip = G.ride === 'bike' ? -.245 : -.32, gx = G.ride === 'bike' ? Math.min(sx * .85, .2) : sx * .85;
-    u.l.position.set(-gx, grip + b, -.66); u.r.position.set(w ? sx * .85 : gx, (w ? -.26 : grip) - b, -.66 + kick);
-    u.l.visible = riding || !w; u.r.visible = true;
-    for (const n in u.w) { u.w[n].visible = w === n; u.w[n].scale.set(.55, .55, .55); u.w[n].position.set(sx * .85, -.23 - b, -.74 + kick); }
-  }
+  fpUpdate(dt);
 }
 const hud = {};
 function set(id, v) { if (hud[id] !== v) { hud[id] = v; $(id).textContent = v; } }
@@ -155,17 +172,21 @@ function updateHUD() {
   const bar = (id, on, frac, label) => { $(id).hidden = !on; if (!on) return; $(id).firstElementChild.style.width = clamp(frac, 0, 1) * 100 + '%'; const s = $(id).lastElementChild; if (s.textContent !== label) s.textContent = label; };
   bar('focusbar', G.focus > 0 || G.focusOn, G.focus / 100, G.focusOn ? 'FOCUS!' : G.focus >= 100 ? 'DOUBLE TAP!' : 'FOCUS');
   bar('ridebar', G.flight > 0 || !!G.ride, G.flight > 0 ? G.flight / 9 : G.rideT / 12, G.flight > 0 ? 'ROCKET' : G.ride === 'bike' ? 'MOTORCYCLE' : 'HORSE');
-  const alive = bandits.filter(b => !b.dying).length, C = G.cross;
+  if (driving()) bar('ridebar', true, G.rideT / BUDDY_TIME, 'BUDDY');
+  buddyHUD();
+  const alive = gangAlive().length, C = G.cross, chief = gangAlive().find(b => b.leader);
   let banner = '';
   if (C && !C.landed && !C.jumping && !C.falling) banner = `${CROSSNAME[C.variant]} ahead! Grab a motorcycle or horse and take the raised lane`;
-  else if (alive) banner = `Bandits! Shoot them: ${alive} left`;
+  else if (chief) banner = `The leader is left: ${chief.hp} more ${chief.hp > 1 ? 'hits' : 'hit'}`;
+  else if (alive) banner = `${G.gang === 'apache' ? 'Apache riders' : 'Bandits'}! Shoot them: ${alive} left`;
   set('banner', banner); $('banner').hidden = !banner;
   const B = G.boss, showB = B && !B.dying && B.state !== 'run' && B.d > -10 && B.d < 140;   /* only while it faces the runner */
-  $('boss').hidden = !showB; if (showB) { set('bossname', BEASTS[B.type][0]); $('bossfill').style.width = B.hp / B.max * 100 + '%'; }
+  $('boss').hidden = !showB && !chief; if (showB || chief) { set('bossname', showB ? BEASTS[B.type][0] : G.gang === 'apache' ? 'Apache leader' : 'Gang leader'); $('bossfill').style.width = (showB ? B.hp / B.max : chief.hp / 3) * 100 + '%'; }
+  cineHUD();
   const dog = $('dogbtn'), D = G.dog && !G.dog.leaving ? G.dog : null, ready = !G.dog && !(G.dogCool > 0);
   dog.style.setProperty('--p', Math.round((D ? D.left / DOG_TIME : ready ? 1 : 1 - G.dogCool / DOG_REST) * 100) + '%');
   dog.className = D ? 'on' : ready ? 'ready' : 'rest';
-  $('weapon').hidden = !G.weapon; if (G.weapon) set('weapon', `${G.weapon[0].toUpperCase() + G.weapon.slice(1)} ${G.ammo}`);
+  $('weapon').hidden = !G.weapon; if (G.weapon) { const w = $('weapon'); if (w.dataset.w !== G.weapon) w.dataset.w = G.weapon; set('ammo', String(G.ammo)); const label = `Use ${G.weapon}, ${G.ammo} left`; if (w.title !== label) { w.title = label; w.setAttribute('aria-label', label); } }
 }
 
 /* ---------- screens and controls ---------- */
@@ -174,11 +195,11 @@ function showScreen(id) {
   $('hud').hidden = id === 'menu';
   if (id) { const b = $(id).querySelector('.primary:not([hidden])'); b && b.focus({ preventScroll: true }); } else if (document.activeElement) document.activeElement.blur();
 }
-function play() { Sound.start(); reset(); G.mode = 'play'; previews.forEach(p => scene.remove(p.mesh)); mount.visible = true; showScreen(null); }
+function play() { Sound.start(); reset(); G.test = false; const [s, l, e] = $('level').value.split(',').map(Number); startAt(s, l, !!e); G.mode = 'play'; previews.forEach(p => scene.remove(p.mesh)); mount.visible = true; showScreen(null); }
 function toMenu() {
   reset(); G.mode = 'menu'; mount.visible = false; showScreen('menu');
   previews.forEach(p => scene.remove(p.mesh));
-  previews = ['cowboy', 'cowgirl'].map((n, i) => { const a = new Actor(n); a.name = n; a.mesh.position.set(i ? .55 : -.55, 0, 0); a.mesh.rotation.y = PI + (i ? .22 : -.22); scene.add(a.mesh); return a; });
+  previews = CHARS.map((n, i) => { const a = new Actor(modelOf(n)); a.name = n; a.mesh.position.set([1.05, .36, -.36, -1.05][i], 0, 0); a.mesh.rotation.y = PI + [.24, .08, -.08, -.24][i]; scene.add(a.mesh); return a; });
 }
 function pauseGame() { if (G.mode === 'play') { G.mode = 'paused'; Sound.pause(true); showScreen('pause'); } else if (G.mode === 'paused') { G.mode = 'play'; Sound.pause(false); showScreen(null); } }
 function toggles() {
@@ -188,10 +209,16 @@ function toggles() {
   }
 }
 function bind() {
-  $('p-cowboy').onclick = () => setCharacter('cowboy'); $('p-cowgirl').onclick = () => setCharacter('cowgirl');
+  for (const k of CHARS) $('p-' + k).onclick = () => setCharacter(k);
   $('start').onclick = $('again').onclick = play; $('cont').onclick = doContinue; $('tomenu').onclick = toMenu; $('resume').onclick = $('pausebtn').onclick = pauseGame;
   $('weapon').onclick = fire;
+  for (const [loop, name] of [[0, 'First loop'], [1, 'Second loop (faster)']]) {
+    const group = document.createElement('optgroup'); group.label = name;
+    STREETS.forEach((s, i) => { group.append(new Option(i || loop ? s[0] : s[0] + ' (normal start)', `${i},${loop},0`)); if (s[2]) group.append(new Option(`${s[0]}, end jump`, `${i},${loop},1`)); });
+    $('level').append(group);
+  }
   $('dogbtn').onpointerdown = e => { e.preventDefault(); callDog(); $('dogbtn').blur(); };
+  $('buddybtn').onpointerdown = e => { e.preventDefault(); callBuddy(); $('buddybtn').blur(); };
   $('cheat').onclick = () => { G.cheat = !G.cheat; $('cheat').setAttribute('aria-pressed', G.cheat); $('cheat').blur(); };
   $('focusdev').onclick = () => { if (G.mode !== 'play') return; G.focus = 100; setFocus(!G.focusOn); $('focusdev').blur(); };
   for (const el of document.querySelectorAll('[data-toggle]')) el.onclick = () => {
@@ -205,6 +232,7 @@ function bind() {
     if (e.code === 'Escape' || e.code === 'KeyP') return pauseGame();
     if (G.mode !== 'play') return;
     if (e.code === 'KeyE') return callDog();
+    if (e.code === 'KeyQ') return callBuddy();
     if (e.code === 'KeyF' || e.code === 'KeyX') return e.repeat || fire();
     if (KEY[e.code]) { e.preventDefault(); if (!e.repeat) input(KEY[e.code]); }
   });
@@ -228,11 +256,12 @@ function frame(dt) {
   const on = G.mode === 'play' && Sound.sfx, low = G.y < .05;
   if (Sound.ac) { Sound.hold('wind', on); /* your own motorcycle, or else the bandits' */
     const mine = G.ride === 'bike', theirs = !mine && bandits.some(b => b.bike && !b.dying);
-    Sound.hold('engine', on && (mine || theirs), theirs ? 1.3 : (.95 + G.speed / 110) * (low ? 1 : 1.3), theirs ? .55 : 1); Sound.hold('rocket', on && G.flight > 0);
+    Sound.hold('engine', on && (mine || theirs), theirs ? 1 : (.85 + G.speed / 260) * (low ? 1 : 1.12), theirs ? .55 : 1); Sound.hold('rocket', on && G.flight > 0);
     /* the running noise of a train swells as it gets nearer */
     const R = G.rail, C = G.cross;
     let near = R && R.train !== null && R.cars.some(m => m.visible) ? clamp(1.1 - Math.abs(R.train + 8) / 110, 0, 1) : 0;
     if (C && C.trains) near = Math.max(near, clamp(1.1 - Math.abs(C.d + 14) / 100, 0, 1));
+    for (const o of objs) if (o.kind === 'overpass' && o.mesh.userData.over.train) near = Math.max(near, clamp(1.1 - Math.abs(o.d) / 100, 0, 1));
     Sound.hold('train', on && near > .03, .9 + G.speed / 200, near);
   }
   const step = G.dist - before;
@@ -240,22 +269,24 @@ function frame(dt) {
   if (G.mode !== 'paused') updateScenery(step, performance.now() / 1000);
   if (G.mode === 'menu') {
     shadow.visible = false;
-    for (const a of previews) { const sel = a.name === who; a.ground(a.smooth(humanPose('idle', 0, performance.now() / 1000 + (sel ? 0 : 2)), .2)); a.mesh.position.z = sel ? -.45 : 0; const s = sel ? 1.06 : .94; a.mesh.scale.set(s, s, s); }
+    for (const a of previews) { const sel = a.name === who; a.ground(a.smooth(humanPose('idle', 0, performance.now() / 1000 + (sel ? 0 : 2)), .2)); a.mesh.position.z = sel ? -.45 : 0; const s = sel ? 1.02 : .86; a.mesh.scale.set(s, s, s); }
     for (const s of scenery) if (!s.fixed && Math.abs(s.x) < 8 && s.d < 14) s.mesh.visible = false;
   } else animatePlayer(dt);
   updateCamera(dt); updateHUD();
-  renderer.render(scene, camera);
+  hillRender();
 }
 async function boot() {
   try {
     if (!window.THREE) throw new Error('The 3D library did not load. Check your connection and reload.');
     RAW = await (await fetch('models.json')).json();
     PROPS = await (await fetch('props.json')).json();
-    for (const n of ['road', 'sand', 'atlas']) DIRT[n] = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('The road could not be loaded.')); i.src = n + '.jpg'; });
+    for (const n of ['road', 'sand', 'atlas', 'water']) DIRT[n] = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('The road could not be loaded.')); i.src = n + '.jpg'; });
     initScene(); setCharacter(who); toMenu(); bind(); toggles();
     $('loading').hidden = true;
     let last = performance.now();
-    const loop = now => { const dt = Math.min(.033, Math.max(0, (now - last) / 1000)); last = now; frame(dt); requestAnimationFrame(loop); };
+    let frames = 0, since = last;
+    const loop = now => { frames++; if (now - since >= 500) { $('fps').textContent = Math.round(frames * 1000 / (now - since)) + ' FPS'; frames = 0; since = now; }
+      const dt = Math.min(.033, Math.max(0, (now - last) / 1000)); last = now; frame(dt); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   } catch (e) { $('loading').textContent = e.message || 'The game could not start.'; console.error(e); }
 }

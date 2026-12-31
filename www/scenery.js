@@ -366,7 +366,7 @@ const roadCart = () => tprop('roadcart', b => {
   barrel(b, -.25, -.55, .78, .7); sack(b, .25, .4, .78); crate(b, .2, -.5, .38, .78); });
 function poster(who) {
   const g = group(tprop('posterpost', b => { b.use('bark'); for (const x of [-.78,.78]) b.tube([x,0,0], [x,2.6,0], .09, '#8a5a36', .08, 6); b.use('plankh').box(0,1.65,0,1.7,1.9,.1,'#a9743f'); b.use('shingle').quad([-1,2.55,.3], [1,2.55,.3], [1,2.8,0], [-1,2.8,0], '#8a5a40'); b.quad([-1,2.8,0], [1,2.8,0], [1,2.55,-.3], [-1,2.55,-.3], '#74483a'); }));
-  g.add(at(sign('WANTED' + who, 1.45, 1.7, '#f1dfae', '#4a2410', wantedArt(who)), 0, 1.65, .07));
+  g.add(at(adSign(1.45, 1.7), 0, 1.65, .07));
   return g;
 }
 

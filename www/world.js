@@ -36,7 +36,8 @@ function cart(b) {
 const wheel = (b, x, y, z, r, col = '#4a2d1a') => { b.tube([x-.06,y,z], [x+.06,y,z], r, col, r, 10); b.tube([x-.09,y,z], [x+.09,y,z], r*.22, '#c08e60', r*.22, 6); };
 const OBST = {
   cactus: { h: .8 }, barrel: { h: .45 }, fence: { h: .45 }, beam: { h: 0, duck: true }, rock: { h: 99 }, tree: { h: .45 }, pole: { h: .45 },
-  wagon: { h: 99, long: 1.1 }, keg: { h: .45 }, firewood: { h: .45 }, tnt: { h: .45 }, gap: { h: .15 }, board: { h: 0 }
+  netbarrel: { h: .45 }, wetrock: { h: .4 }, rods: { h: .45 }, fishcart: { h: .5 }, rowboat: { h: .5 }, driftwood: { h: .4 },
+  wagon: { h: 99, long: 1.1 }, hoodcart: { h: 99, long: 1.1 }, signlow: { h: .5 }, signhigh: { h: 0, duck: true }, keg: { h: .45 }, firewood: { h: .45 }, tnt: { h: .45 }, gap: { h: .15 }, board: { h: 0 }
 };
 /* width trims so that every obstacle sits inside one lane */
 const TRIM = { wagon: .84, gap: .74, fence: .95 };
@@ -61,33 +62,43 @@ function gantryMesh(type) {
   const g = new THREE.Group(), own = k => packMesh('o_' + k, PROPS['o_' + k]);
   const frame = own('gantry'), ropes = own('rope'), hang = new THREE.Group();
   hang.add(own('panel'));
-  for (const x of [-.34, .34]) hang.add(at(sign('WANTEDboard' + who, .58, .68, '#f1dfae', '#4a2410', wantedArt(who)), x, 0, .075));
+  hang.add(at(adSign(1.42, .68), 0, 0, .075));
   ropes.scale.x = .92; ropes.position.y = GANTRY.bar; g.add(frame, ropes, hang);
   g.userData.frame = frame;
   g.userData.lift = l => { const y = GANTRY.board[type] + l; hang.position.y = y; ropes.scale.y = GANTRY.bar - y - .34; };
   g.userData.lift(0);
   return g;
 }
-const obstacleMesh = type => { if (type === 'beam' || type === 'board') return gantryMesh(type); const m = packMesh('o_' + type, PROPS['o_' + type]); m.scale.x = TRIM[type] || 1; return m; };
+const obstacleMesh = (type, lane) => { if (EXTRA_OBST[type]) return EXTRA_OBST[type](lane); if (CREEK_OBST[type]) return creekMesh(type); if (type === 'beam' || type === 'board') return gantryMesh(type); const m = packMesh('o_' + type, PROPS['o_' + type]); m.scale.x = TRIM[type] || 1; return m; };
 
 /* ---------- pickups ---------- */
 const PICK = {
   coin:    b => { b.tube([0,0,-.045],[0,0,.045],.3,'#ffc629',.3,12); b.tube([0,0,-.06],[0,0,.06],.16,'#ffe680',.16,8); },
-  diamond: b => { const n = 6, R = .34; for (let i = 0; i < n; i++) { const a = i/n*TAU, c = (i+1)/n*TAU, P = t => [Math.cos(t)*R,0,Math.sin(t)*R]; b.tri(P(a),P(c),[0,.34,0], i%2 ? '#6ff2ff' : '#b8fbff'); b.tri(P(c),P(a),[0,-.45,0], i%2 ? '#22c8e8' : '#46ddf5'); } },
+  /* brilliant cut: flat table, sloping crown, wide girdle and a pointed base */
+  diamond: b => {
+    const n = 8, P = (i, r, y) => { const a = i / n * TAU; return [Math.cos(a) * r, y, Math.sin(a) * r]; }, T = .23, G0 = .42, top = .22, low = .03, tip = [0, -.4, 0];
+    for (let i = 0; i < n; i++) {
+      const t0 = P(i, T, top), t1 = P(i + 1, T, top), tm = P(i + .5, T, top), g0 = P(i, G0, low), g1 = P(i + 1, G0, low), gm = P(i + .5, G0, low);
+      b.tri([0, top, 0], t1, t0, i % 2 ? '#e8fdff' : '#c4f6ff');                                  /* table */
+      b.tri(t0, g0, gm, '#35cfee'); b.tri(t0, gm, t1, i % 2 ? '#a9f1ff' : '#d9fbff'); b.tri(t1, gm, g1, '#1fb4e0');   /* crown */
+      b.tri(g0, tip, gm, i % 2 ? '#1596cf' : '#5fe0f7'); b.tri(gm, tip, g1, i % 2 ? '#8aeafc' : '#0f7fbd');           /* pavilion */
+      for (const [a, c] of [[t0, t1], [g0, gm], [gm, g1], [t0, g0], [g0, tip]]) b.tube(a, c, .007, '#f4feff', .007, 3);
+    }
+  },
   egg:     b => { for (const [x,y] of [[-.17,0],[.17,0],[0,.19]]) b.ball(x,y,0,.14,.19,.14,'#fff1d6',7,5); b.box(0,-.2,0,.62,.08,.3,'#a9784f'); },
   rocket:  b => { b.tube([0,-.35,0],[0,.25,0],.2,'#e8402c',.2,9); b.tube([0,.25,0],[0,.6,0],.2,'#f7f0e0',.01,9); b.tube([0,-.45,0],[0,-.35,0],.12,'#4a4f57',.16,9); for (let i = 0; i < 3; i++) { const a = i/3*TAU, x = Math.cos(a), z = Math.sin(a); b.tri([x*.18,-.05,z*.18],[x*.42,-.45,z*.42],[x*.18,-.35,z*.18],'#f7f0e0'); } b.ball(0,.05,.2,.08,.08,.03,'#46ddf5',6,4); }
 };
 const pickupMesh = type => {
-  const m = PICK[type] ? prop('p_' + type, PICK[type]) : packMesh('p_' + type, PROPS['p_' + type]);
+  const m = PICK[type] ? prop('p_' + type, PICK[type], type === 'diamond' ? 'glow' : 'lit') : packMesh('p_' + type, PROPS['p_' + type]);
   /* see-through parts: the glass of the milk bottle, the steam over the coffee */
   const extra = { milk: ['milkglass', 'glass'], coffee: ['steam', 'smoke'] }[type];
   if (extra) m.add(new THREE.Mesh(packGeo('p_' + extra[0], PROPS['p_' + extra[0]]), material(extra[1])));
   return m;
 };
 /* the motorcycle, modelled offline (props/moto.py): body plus two wheels that spin */
-function bikeMesh() {
+function bikeMesh(hue = nextPaint()) {
   const g = new THREE.Group(), own = k => packMesh('m_' + k, PROPS['m_' + k]);
-  g.add(own('body'));
+  g.add(new THREE.Mesh(bikeBody(hue), material('lit'))); g.userData.hue = hue;
   g.userData.wheels = [['wheelr', -.815], ['wheelf', .815]].map(([k, z]) => { const w = own(k); w.position.set(0, .32, z); g.add(w); return w; });
   return g;
 }
@@ -143,23 +154,15 @@ const flap = (g, t) => g.userData.wings.forEach((w, i) => { const s = i ? 1 : -1
 
 /* pictures for the road surface, loaded before the scene is built (tex/dirt.py) */
 const DIRT = {};
-const wantedArt = who => (c, w, h) => {
-    c.font = '50px "Lilita One", Impact, sans-serif'; c.fillText('WANTED', w/2, 36);
-    const cx = w/2, cy = h*.47, f = who === 'cowgirl';
-    c.fillStyle = f ? '#4a2a1a' : '#3a2418'; if (f) { c.fillRect(cx-42, cy-20, 16, 84); c.fillRect(cx+26, cy-20, 16, 84); }
-    c.fillStyle = f ? '#efb892' : '#dca078'; c.beginPath(); c.arc(cx, cy, 36, 0, TAU); c.fill();
-    c.fillStyle = f ? '#6d5a41' : '#83592f'; c.fillRect(cx-62, cy-34, 124, 14); c.fillRect(cx-34, cy-66, 68, 36);
-    c.fillStyle = '#2a1a12'; c.fillRect(cx-18, cy-6, 9, 7); c.fillRect(cx+9, cy-6, 9, 7); c.fillRect(cx-12, cy+17, 24, 4);
-    if (!f) { c.fillStyle = '#b23a32'; c.beginPath(); c.moveTo(cx-34, cy+34); c.lineTo(cx+34, cy+34); c.lineTo(cx, cy+66); c.fill(); }
-    c.fillStyle = '#4a2410'; c.font = '34px "Lilita One", Impact, sans-serif'; c.fillText('REWARD', w/2, h-62); c.fillText('$5,000', w/2, h-28);
-  };
 /* ---------- arches, bridges, trains, crossings, horizon ---------- */
 /* A real river crossing. The game cuts the road and sand open over RIVER either side of the bridge; this fills the
    opening with earth banks (same sand picture, darkening downwards), water, and a deck that carries the road surface
    across: bare road at both ends, turning into dusty planks over the water. +z is the near end. */
 const RIVER = 13, DECK = 4;
 const TEXMAT = {};
-function bridge(steel, roadTex, sandTex) {
+function bridge(steel, roadTex, sandTex, stream = 0) {
+  /* stream: side the creek pours in from at the near end; it leaves on the other side at the far end */
+  const inChannel = (x, end) => stream && x * stream * end > 4.5 && x * stream * end < 10.7;
   const g = new THREE.Group(), R = RIVER, W = DECK, textured = [], sheared = [];
   let seed = 7 + steel; const r = (a, c) => { seed = (seed * 16807) % 2147483647; return a + (c - a) * seed / 2147483647; };
   const mix = (a, c, k) => a.map((v, i) => v + (c[i] - v) * k);
@@ -176,11 +179,11 @@ function bridge(steel, roadTex, sandTex) {
   const quad = (P, C, pts, cols) => { for (const i of [0, 1, 2, 0, 2, 3]) { P.push(...pts[i]); C.push(...cols[i]); } };
 
   /* banks: exactly level with the ground at the rim, ragged along the water except under the deck */
-  const XS = [-150, -90, -55, -34, -22, -15, -11, -8, -6, -4.3, -2, 0, 2, 4.3, 6, 8, 11, 15, 22, 34, 55, 90, 150];
+  const XS = [-150, -90, -55, -34, -22, -15, -11.6, -10.6, -8, -6, -4.6, -4.3, -2, 0, 2, 4.3, 4.6, 6, 8, 10.6, 11.6, 15, 22, 34, 55, 90, 150];
   const PROFILE = [[0, .015, [1, 1, 1]], [1, -.3, [.86, .74, .62]], [2.3, -1.25, [.66, .5, .38]], [3.8, -2.3, [.38, .29, .23]]];
   for (const end of [1, -1]) {
     const P = [], C = [];
-    const rows = XS.map(x => { const under = Math.abs(x) < 5, j = under ? 0 : r(-.9, 1.3); return PROFILE.map(([in_, y, col], k) => [x, y + (k === 1 || k === 2) * (under ? 0 : r(-.18, .12)), end * (R - in_ * (under ? .35 : 1) - (k ? j * k / 3 : 0)), col]); });
+    const rows = XS.map(x => { const under = Math.abs(x) < 5, j = under ? 0 : r(-.9, 1.3); return PROFILE.map(([in_, y, col], k) => { const h = y + (k === 1 || k === 2) * (under ? 0 : r(-.18, .12)); return [x, inChannel(x, end) ? Math.min(h, -1.75) : h, end * (R - in_ * (under ? .35 : 1) - (k ? j * k / 3 : 0)), inChannel(x, end) && !k ? [.3, .34, .34] : col]; }); });
     for (let i = 0; i + 1 < rows.length; i++) for (let k = 0; k + 1 < PROFILE.length; k++) {
       const q = [rows[i][k], rows[i + 1][k], rows[i + 1][k + 1], rows[i][k + 1]], shade = r(.93, 1.05);
       quad(P, C, q.map(v => v.slice(0, 3)), q.map((v, n) => k === 0 && n < 2 ? v[3] : v[3].map(c => c * shade)));
@@ -234,7 +237,7 @@ function bridge(steel, roadTex, sandTex) {
       for (let k = 0; k < 5; k++) rock(s * (W + .45 + k * .38), .08 - k * .09, end * (R + .15 - k * .33), .34 - k * .025);
       rock(s * (W + .5), .22, end * (R + .75), .3);
       for (let i = 0; i < 16; i++) { const x = s * r(5, 26), in_ = r(.8, 3.4); rock(x, -.35 * in_ - .15, end * (R - in_), r(.16, .55)); }
-      for (let i = 0; i < 14; i++) { const x = s * r(5.6, 22), z = end * (R + r(-.2, .7)), h = r(.18, .42), col = ['#a8923f', '#8f8a3a', '#bfa055'][i % 3];
+      for (let i = 0; i < 14; i++) { const x = s * r(5.6, 22), z = end * (R + r(-.2, .7)), h = r(.18, .42), col = ['#a8923f', '#8f8a3a', '#bfa055'][i % 3]; if (stream && x * stream * end > 3.6 && x * stream * end < 13.2) continue;
         for (let j = 0; j < 8; j++) { const a = r(0, TAU), px = x + Math.cos(a) * .1, pz = z + Math.sin(a) * .1; b.tri([px - .025, 0, pz], [px + .025, 0, pz], [px + Math.cos(a) * .16, h * r(.6, 1.2), pz + Math.sin(a) * .16], col); } }
     }
   }
@@ -244,7 +247,7 @@ function bridge(steel, roadTex, sandTex) {
   const v = new Build(), WX = [-150, -90, -55, -34, -22, -15, -10, -6.5, -3.5, 0, 3.5, 6.5, 10, 15, 22, 34, 55, 90, 150], NZ = 8;
   const grid = WX.map(x => Array.from({ length: NZ + 1 }, (_, k) => [x + (k % NZ ? r(-1, 1) : 0), -1.5 + (k % NZ ? r(-.07, .07) : 0), -(R - 2) + k * 2 * (R - 2) / NZ]));
   for (let i = 0; i + 1 < WX.length; i++) for (let k = 0; k < NZ; k++) {
-    const deep = k > 1 && k < NZ - 2 + 1, c = () => (deep ? ['#386a6c', '#3d7271', '#346166'] : ['#4d7f78', '#568880', '#477670'])[r(0, 3) | 0];
+    const deep = k > 1 && k < NZ - 2 + 1, c = () => (stream ? (deep ? ['#2b7fae', '#3290bc', '#2774a2'] : ['#479fc4', '#55accd', '#3f94ba']) : deep ? ['#386a6c', '#3d7271', '#346166'] : ['#4d7f78', '#568880', '#477670'])[r(0, 3) | 0];
     v.tri(grid[i][k], grid[i + 1][k], grid[i + 1][k + 1], c()); v.tri(grid[i][k], grid[i + 1][k + 1], grid[i][k + 1], c());
   }
   for (let i = 0; i < 46; i++) { const x = r(-30, 30), z = r(-R + 3, R - 3), l = r(.5, 1.7); v.tri([x - l, -1.4, z], [x + l, -1.4, z], [x + r(-.3, .3), -1.4, z + .14], '#bfdcd6'); }
@@ -408,11 +411,11 @@ function gorgeBuild(kind, b) {
 }
 const gorge = kind => prop('gorge_' + kind, b => gorgeBuild(kind, b));
 /* one lane of the road rises into a bank of packed earth before a crossing: be on it to clear the gap */
-const RISE = 12, RISE_H = 1.3;
+const RISE = 12, RISE_H = 1.3, RISE_W = 1.08;   /* half the width of the raised lane */
 /* height at a distance `back` before the edge */
 const riseHeight = back => { if (back < 0 || back >= RISE) return 0; const t = 1 - back / RISE; return RISE_H * t * t * (3 - 2 * t); };
 function riseMesh(world, mat, lane) {
-  const g = new THREE.Group(), cx = lane * LANE, TOP = [-.66, -.33, 0, .33, .66], N = 16;
+  const g = new THREE.Group(), cx = lane * LANE, W = RISE_W, TOP = [-W, -W / 2, 0, W / 2, W], N = 16;
   const P = [], U = [], phase = ((world % 24) + 24) % 24;
   /* the top is the road itself, carried up: same picture, lined up with the road around it */
   const vert = (x, z) => { P.push(cx + x, .018 + riseHeight(z), z); U.push((cx + x + 6) / 12, (phase - z) / 24); };
@@ -429,17 +432,17 @@ function riseMesh(world, mat, lane) {
     const tones = ['#8a4f30', '#9c5c38', '#a9683f', '#94552f'], stones = ['#a9764f', '#8e6647', '#bd8f66'], tone = () => tones[r(0, 4) | 0];
     for (const side of [-1, 1]) for (let i = 0; i < N; i++) {
       const z0 = RISE * (1 - i / N), z1 = RISE * (1 - (i + 1) / N), h0 = riseHeight(Math.min(z0, RISE - .001)), h1 = riseHeight(z1);
-      const A = [side * .66, .018 + h0, z0], B = [side * .66, .018 + h1, z1], C = [side * (.72 + h1 * .24 + r(-.04, .06)), 0, z1], D = [side * (.72 + h0 * .24 + r(-.04, .06)), 0, z0];
-      const M = [side * (.76 + (h0 + h1) * .06 + r(-.04, .08)), (h0 + h1) * r(.2, .32), (z0 + z1) / 2];
+      const A = [side * W, .018 + h0, z0], B = [side * W, .018 + h1, z1], C = [side * (W + .06 + h1 * .24 + r(-.04, .06)), 0, z1], D = [side * (W + .06 + h0 * .24 + r(-.04, .06)), 0, z0];
+      const M = [side * (W + .1 + (h0 + h1) * .06 + r(-.04, .08)), (h0 + h1) * r(.2, .32), (z0 + z1) / 2];
       for (const [p, q] of [[A, B], [B, C], [C, D], [D, A]]) b.tri(p, q, M, tone());
     }
-    const E = .72 + RISE_H * .24;
+    const E = W + .06 + RISE_H * .24;
     for (let j = 0; j < 4; j++) {
-      const a = -.66 + j * .33, c = a + .33, A = [a * E / .66, 0, 0], B = [c * E / .66, 0, 0], C = [c, .018 + RISE_H, 0], D = [a, .018 + RISE_H, 0], M = [(a + c) / 2 + r(-.1, .1), RISE_H * r(.4, .6), -r(.05, .25)];
+      const a = -W + j * W / 2, c = a + W / 2, A = [a * E / W, 0, 0], B = [c * E / W, 0, 0], C = [c, .018 + RISE_H, 0], D = [a, .018 + RISE_H, 0], M = [(a + c) / 2 + r(-.1, .1), RISE_H * r(.4, .6), -r(.05, .25)];
       for (const [p, q] of [[B, A], [C, B], [D, C], [A, D]]) b.tri(p, q, M, tone());
     }
     for (let i = 0; i < 60; i++) { const side = i % 2 ? 1 : -1, z = r(.1, RISE * .9), h = riseHeight(z), onTop = i < 24, w = r(.05, onTop ? .09 : .16);
-      b.ball(side * (onTop ? r(.6, .7) : .72 + h * .24 + r(-.02, .14)), onTop ? h + .02 : w * .3, z, w, w * .7, w * r(.7, 1.3), stones[i % 3], 5, 4); }
+      b.ball(side * (onTop ? r(W - .06, W + .04) : W + .06 + h * .24 + r(-.02, .14)), onTop ? h + .02 : w * .3, z, w, w * .7, w * r(.7, 1.3), stones[i % 3], 5, 4); }
   });
   bank.position.x = cx; g.add(bank);
   return g;

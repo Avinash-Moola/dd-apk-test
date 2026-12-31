@@ -6,12 +6,15 @@ const LOOP = 76000;
 const CROSSNAME = { valley: 'Railroad gorge', river: 'Canyon river', pond: 'Creek', train: 'Train crossing', plain: 'Boot Hill ravine', apache: 'Dead Man’s valley' };
 const AMMO = { gun: 6, whip: 5, grenade: 2, molotov: 3 };
 const BEASTS = { lion: ['Mountain lion', 5], bear: ['Grizzly bear', 6], wolf: ['Wolf', 4], buffalo: ['Wild water buffalo', 6] };
-const CRITTERS = { snake: { h: .3, sound: 'snake' }, rabbit: { h: .3, sound: 'rabbit' }, prairie: { h: .3, sound: 'prairie' }, dog: { h: .3, sound: 'dog' }, longhorn: { h: .8, sound: 'longhorn' }, sheep: { h: .6, sound: 'sheep' } };
+const CRITTERS = { snake: { h: .3, sound: 'snake' }, rabbit: { h: .3, sound: 'rabbit' }, prairie: { h: .3, sound: 'prairie' }, dog: { h: .3, sound: 'dog' }, longhorn: { h: .8, sound: 'longhorn' }, sheep: { h: .6, sound: 'sheep' }, donkey: { h: .95, sound: 'neigh' }, elk: { h: 1.05 }, cow: { h: .95, sound: 'longhorn' }, pig: { h: .6 } };
+const TOWN_CRITTERS = ['snake', 'rabbit', 'prairie', 'dog', 'longhorn', 'sheep'];
 
 let renderer, scene, camera, hemi, sun, lamp, roadMesh, ground = [], skyBodies = {}, stars;
+const CHARS = ['cowgirl', 'cowboy', 'apacheWoman', 'apacheMan'];
+const modelOf = n => n.startsWith('apache') ? n + ':bare' : n;   /* the villagers keep their spears, the runner does not */
 let who = store.get('who', 'cowboy'), best = store.get('best', 0), dayNight = store.get('daynight', true);
 const G = { mode: 'menu' };
-let player, mount, horse, bike, shadow, pack, flames = [], fpv, heldWeapon = {}, previews = [];
+let player, mount, horse, bike, shadow, pack, flames = [], heldWeapon = {}, previews = [];
 let objs = [], scenery = [], parts = [], shots = [], bandits = [];
 const keys = {};
 
@@ -33,7 +36,7 @@ function initScene() {
     const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex })); m.frustumCulled = false; m.userData = { cols, rows }; scene.add(m); return m;
   };
   roadMesh = surface(DIRT.road, 4, 110);
-  ground = [surface(DIRT.sand, 25, 40), surface(DIRT.sand, 25, 40)];
+  ground = [surface(DIRT.sand, GROUND_X.length - 1, 52), surface(DIRT.sand, GROUND_X.length - 1, 52)];
   skyBodies.sun = prop('sunm', b => b.ball(0, 0, 0, 9, 9, 9, '#ffe9a0', 14, 10, true), 'sky');
   skyBodies.moon = prop('moonm', b => { b.ball(0, 0, 0, 7, 7, 7, '#eef0ff', 14, 10, true); for (const [x, y, r] of [[-2, 2, 1.6], [2.4, -1, 1.2], [-.5, -3, 1], [1.5, 3, .8]]) b.ball(x, y, 6.2, r, r, 1, '#c3c8e0', 8, 5); }, 'sky');
   stars = prop('stars', b => { for (let i = 0; i < 160; i++) { const x = (i * 73 % 401) - 200, y = 12 + (i * 37 % 97), s = .35 + (i % 3) * .2; b.tri([x - s, y, -260], [x + s, y, -260], [x, y + s * 1.7, -260], '#ffffff'); } }, 'sky');
@@ -43,42 +46,30 @@ function initScene() {
 
 /* ---------- the runner ---------- */
 function setCharacter(name) {
+  if (!CHARS.includes(name)) name = 'cowboy';
   who = name; store.set('who', name);
-  for (const k of ['cowboy', 'cowgirl']) $('p-' + k).setAttribute('aria-pressed', k === name);
+  for (const k of CHARS) $('p-' + k).setAttribute('aria-pressed', k === name);
   if (player) scene.remove(mount);
-  player = new Actor(name); horse = horse || new Actor('horse'); bike = bike || bikeMesh(); pack = pack || rocketPack();
+  player = new Actor(modelOf(name)); horse = horse || new Actor('horse'); bike = bike || bikeMesh(); pack = pack || rocketPack();
   mount = new THREE.Group(); mount.add(player.mesh, horse.mesh, bike); horse.mesh.visible = bike.visible = false; scene.add(mount);
   for (const k in AMMO) { const m = pickupMesh(k); m.visible = false; m.position.set(0, -.07, .02); if (k === 'gun') m.scale.set(1.15, 1.15, 1.15); player.by.RightHand.add(m); heldWeapon[k] = m; }
   player.by.Spine.add(pack); pack.position.set(0, .22, -.2); pack.visible = false;
   flames = [-.13, .13].map(x => { const f = flame(); f.position.set(x, -.38, 0); pack.add(f); return f; });
-  buildFPV();
+  fpBuild(name);
 }
-/* first-person hands, weapon, handlebar and reins, attached to the camera */
-function buildFPV() {
-  if (fpv) camera.remove(fpv);
-  fpv = new THREE.Group(); const skin = who === 'cowgirl' ? '#efb892' : '#dca078', cloth = who === 'cowgirl' ? '#5b8a84' : '#b9a283';
-  const hand = x => prop('hand' + who + x, b => { b.tube([x * .08, -.12, .35], [0, 0, 0], .065, cloth, .05); b.ball(0, .01, -.02, .055, .05, .07, skin, 8, 5); for (let i = 0; i < 4; i++) b.tube([-.04 + i * .027, .03, -.04], [-.04 + i * .027, -.01, -.11], .014, skin); b.tube([-x * .05, .01, 0], [-x * .07, .03, -.07], .017, skin); });
-  fpv.userData.l = hand(-1); fpv.userData.r = hand(1);
-  fpv.userData.bar = prop('fbar', b => { for (const x of [-1, 1]) { b.tube([0, -.05, -.04], [x * .11, .01, -.02], .022, '#c2c1bd'); b.tube([x * .11, .01, -.02], [x * .22, 0, 0], .019, '#c2c1bd'); b.tube([x * .2, 0, 0], [x * .34, -.01, .02], .03, '#1c1c1f'); b.tube([x * .21, .02, -.02], [x * .28, .11, -.06], .007, '#c2c1bd'); b.box(x * .29, .12, -.06, .11, .065, .025, '#c2c1bd'); b.box(x * .29, .12, -.045, .09, .048, .008, '#8fa6ac'); } b.ball(0, -.2, -.1, .17, .13, .3, '#6e242b', 10, 7); b.tube([0, -.08, -.1], [0, -.05, -.1], .055, '#c2c1bd', .055, 14); b.tube([0, -.05, -.1], [0, -.04, -.1], .042, '#17181a', .042, 14); });
-  fpv.userData.reins = prop('freins', b => { for (const x of [-1, 1]) b.tube([x * .2, 0, 0], [x * .05, -.06, -.9], .009, '#6b4228'); b.tube([0, -.35, -.75], [0, -.02, -1.15], .08, '#9a5328', .05); b.ball(0, .02, -1.2, .07, .07, .11, '#9a5328'); for (const x of [-.05, .05]) b.tube([x, .07, -1.17], [x * 1.4, .18, -1.16], .025, '#9a5328', .002); b.tube([0, .03, -1.12], [0, -.3, -.7], .025, '#2a1c16', .03); });
-  fpv.userData.w = {}; for (const k in AMMO) { const m = pickupMesh(k); m.rotation.x = PI / 2; fpv.add(m); fpv.userData.w[k] = m; }
-  for (const k of ['l', 'r', 'bar', 'reins']) fpv.add(fpv.userData[k]);
-  fpv.visible = false; camera.add(fpv); scene.add(camera);
-}
-
 /* ---------- world objects ---------- */
 const curveX = d => G.bend * Math.pow(clamp(d, 0, 140) / 60, 2) * 14;
 function add(kind, type, lane, d, mesh, extra = {}) { const o = { kind, type, lane, d, y: 0, mesh, ...extra }; o.prev = d; scene.add(mesh); objs.push(o); return o; }
 function remove(o) { o.dead = true; scene.remove(o.mesh); }
 function clearAll() { for (const a of [objs, scenery, parts, shots, bandits]) { for (const o of a) scene.remove(o.mesh); a.length = 0; } }
 /* how far the ground is raised at this distance ahead of the runner */
-const riseAt = (d, x) => G.cross && !G.cross.landed && !G.cross.jumping && !G.cross.falling && Math.abs(x / LANE - G.cross.lane) <= .6 ? riseHeight(G.cross.d - d) : 0;
+const riseAt = (d, x) => G.cross && !G.cross.landed && !G.cross.jumping && !G.cross.falling && Math.abs(x / LANE - G.cross.lane) <= .7 ? riseHeight(G.cross.d - d) : 0;
 const inGap = (d, m = 12) => G.cross && d > G.cross.d - m && d < G.cross.d + G.cross.len + m;
 function freeLane(d) { const used = new Set(objs.filter(o => (o.kind === 'obstacle' || o.kind === 'board') && Math.abs(o.d - d) < 6).map(o => o.lane)); for (const o of objs) if (o.lanes && Math.abs(o.d - d) < 6) o.lanes.forEach(l => used.add(l)); const f = [-1, 0, 1].filter(l => !used.has(l)); return f.length ? pick(f) : 0; }
 function addPickup(type, lane, d, y = .8) {
   let m;
-  if (type === 'bike') { m = group(bikeMesh(), halo()); m.children[1].position.y = 1.9; }
-  else if (type === 'horse') { const h = new Actor('horselite'); poseHorse(h, 'idle', 1); h.mesh.rotation.y = PI; const hl = halo(); hl.position.y = 2.7; m = group(h.mesh, hl); }
+  if (type === 'bike') m = group(bikeMesh());
+  else if (type === 'horse') { const h = new Actor('horselite'); poseHorse(h, 'idle', 1); h.mesh.rotation.y = PI; m = group(h.mesh); }
   else m = group(pickupMesh(type));
   if (type === 'milk' || type === 'coffee') m.children[0].scale.set(1.15, 1.15, 1.15);
   if (AMMO[type]) { const w = m.children[0], k = type === 'whip' ? 1.7 : 2.2; w.scale.set(k, k, k); if (type === 'gun') { w.rotation.order = 'YXZ'; w.rotation.x = -PI / 2; } const hl = halo(); hl.position.y = -.45; hl.scale.set(.7, .7, .7); m.add(hl); }
@@ -93,18 +84,45 @@ function spawnRow(d) {
   const onBridge = bridgeNear(d, 3);
   if (G.boss && G.boss.state === 'charge') return;
   if (bandits.filter(b => !b.dying).length >= 3) return;
-  const types = ['fence', 'fence', 'beam', 'beam', 'wagon', 'wagon', 'barrel', 'barrel', 'rock', 'tree', 'keg', 'firewood', 'tnt'].concat(onBridge ? [] : ['cactus', 'cactus', 'cactus', 'gap', 'gap']);
-  const lanes = [-1, 0, 1].sort(() => Math.random() - .5), n = Math.random() < (G.score < 1500 ? .25 : .5) ? 2 : 1;
+  if (!onBridge && !G.cross && deadNear(d)) return deadRow(d);
+  const types = onBoot() ? BOOT_TYPES : ['fence', 'fence', 'beam', 'beam', 'wagon', 'wagon', 'hoodcart', 'hoodcart', 'barrel', 'barrel', 'rock', 'tree', 'keg', 'firewood', 'tnt'].concat(onBridge ? [] : ['cactus', 'cactus', 'cactus', 'gap', 'gap']);
+  if (onBoot() && !G.cross && Math.random() < .12) { swoop(d, lanes0(), 'vulture'); return; }
+  /* beside the creek the road is littered with fishing gear, mostly things to jump */
+  const creek = !onBridge && !G.cross && !onBoot() && (G.streetIndex === 2 || creekSide(d));
+  const lanes = [-1, 0, 1].sort(() => Math.random() - .5), n = Math.random() < (G.score < 1500 ? .25 : .5) || (creek && Math.random() < .35) ? 2 : 1;
+  /* the village road has its own things in the way, and no town signs */
+  const tribe = !G.cross && tribeNear(d);
+  if (onCanyonRoad() && !G.cross && Math.random() < .09) { swoop(d, lanes.slice(0, 1)); if (Math.random() < .5) coinRow(lanes[2], d - 3.6, 5); return; }
+  if (!onBridge && !G.cross && G.score > 1200 && Math.random() < .13) { fullRow(d, creek); return; }
+  if (!onBridge && !G.cross && !tribe && Math.random() < .15) { boardRow(d); return; }
   if (!onBridge && G.dist > G.nextCritter) { G.nextCritter = G.dist + rand(280, 600); critter(d); return; }
-  if (!onBridge && !G.cross && Math.random() < .18) { polefall(d); return; }
-  for (let i = 0; i < n; i++) { const t = pick(types); add('obstacle', t, lanes[i], d, obstacleMesh(t), { h: OBST[t].h, duck: OBST[t].duck, long: OBST[t].long }); }
+  if (!onBridge && !G.cross && Math.random() < .24 && poleAt(G.dist + d) && voidSide(d, 6) !== poleAt(G.dist + d)) { polefall(d, poleAt(G.dist + d)); return; }
+  if (tribe && !onBridge && Math.random() < .2) { polefall(d, poleAt(G.dist + d) || pick([-1, 1])); return; }
+  if (creek && Math.random() < .12) { const l = pick([-1, 0]); add('obstacle', 'rowboat', l, d, boatAcross(), { h: OBST.rowboat.h, lanes: [l, l + 1] }); if (Math.random() < .5) coinRow(l ? 1 : -1, d - 3.6, 5); return; }
+  const gear = ['netbarrel', 'netbarrel', 'wetrock', 'wetrock', 'rods', 'rods', 'fishcart', 'fishcart', 'driftwood'];
+  for (let i = 0; i < n; i++) { const t = pick(tribe ? APACHE_TYPES : creek && Math.random() < .72 ? gear : types); add('obstacle', t, lanes[i], d, snowed(obstacleMesh(t)), { y: tribe && t === 'gap' ? .035 : 0, h: OBST[t].h, duck: OBST[t].duck, long: OBST[t].long }); }
   if (Math.random() < .55) coinRow(lanes[n], d - 3.6, 5);
+}
+/* all three lanes at once: every lane can still be passed, by jumping it or sliding under it */
+function fullRow(d, creek) {
+  const tribe = tribeNear(d), dead = deadNear(d), jumps = dead ? DEAD_JUMPS : tribe ? APACHE_JUMPS : onBoot() ? BOOT_JUMPS : creek ? ['netbarrel', 'fishcart', 'rods', 'wetrock', 'driftwood'] : ['fence', 'barrel', 'keg', 'firewood', 'tnt'];
+  const plan = pick([['j', 'j', 'j'], ['s', 's', 's'], ['s', 's', 'j'], ['j', 'j', 's']]).slice().sort(() => Math.random() - .5);
+  plan.forEach((kind, i) => {
+    const lane = i - 1, t = kind === 'j' ? pick(jumps) : dead ? 'wreck' : tribe ? 'rack' : 'beam';
+    add('obstacle', t, lane, d, snowed(obstacleMesh(t, lane)), { h: OBST[t].h, duck: OBST[t].duck });
+  });
+}
+/* boards on posts at the edge of the road, reaching over the outer lanes: low ones to jump, high ones to slide under */
+function boardRow(d) {
+  const sides = Math.random() < .3 ? [-1, 1] : [pick([-1, 1])];
+  for (const lane of sides) { const t = pick(['signlow', 'signhigh']); add('obstacle', t, lane, d, obstacleMesh(t, lane), { h: OBST[t].h, duck: OBST[t].duck }); }
+  if (Math.random() < .6) coinRow(sides.length === 2 ? 0 : pick([0, -sides[0]]), d - 3.6, 5);
 }
 /* a snapped telegraph pole: broken low down it shuts two lanes (jump), half way up one (slide).
    Most are already lying there; now and then one is still standing and comes down as the runner arrives. */
 function polefall(d, side = pick([-1, 1]), low = Math.random() < .5, live = Math.random() < .2) {
   const lanes = low ? [side, 0] : [side];
-  const m = breakPole(side, low);
+  const m = (tribeNear(d) ? breakTree : breakPole)(side, low);
   if (!live) { m.userData.pole.t = 1; posePole(m, 1); }
   add('obstacle', 'fallpole', side, d, m, { h: low ? .5 : 0, duck: !low, long: .4, lanes, side });
   if (Math.random() < .55) coinRow(low ? -side : pick([0, -side]), d - 3.6, 5);
@@ -115,15 +133,24 @@ function updatePole(o, t) {
   u.t = Math.min(1, u.t + t / .75); posePole(o.mesh, u.t);
   if (u.t === 1) { Sound.play('thud'); if (u.low) for (let i = 0; i < 12; i++) effect(puff(), curveX(o.d) + u.side * (POLE_X - Math.random() * u.len), .15, -o.d, rand(-1, 1), rand(.5, 1.6), rand(-.5, .5), .8, 2); }
 }
+/* eagles and vultures skimming the road at head height: only a slide gets under them */
+const lanes0 = () => [pick([-1, 0, 1])];
+function swoop(d, lanes, k = 'eagle') {
+  for (const lane of lanes) { const m = bird(k); m.scale.set(1.8, 1.8, 1.8); add('obstacle', 'flyer', lane, d, m, { y: 1.3, bird: true, swoop: true, sound: k, speed: 3 }); }
+}
+/* the boat covers its own lane and the next one */
+function boatAcross() { const g = new THREE.Group(), m = creekMesh('rowboat'); m.position.x = LANE / 2; g.add(m); return g; }
 function critter(d) {
-  if (Math.random() < .3) { const k = pick(['vulture', 'hawk', 'eagle']), lane = pick([-1, 0, 1]), m = bird(k); add('obstacle', 'flyer', lane, d, m, { y: 1.45, bird: true, sound: k, speed: 4 }); return; }
-  const k = pick(Object.keys(CRITTERS)), dir = pick([-1, 1]); let m;
+  const tribe = tribeNear(d);
+  if (Math.random() < .3) { const k = pick(['hawk', 'eagle']), lane = pick([-1, 0, 1]), m = bird(k); add('obstacle', 'flyer', lane, d, m, { y: 1.45, bird: true, sound: k, speed: 4 }); return; }
+  const k = pick(tribe ? FOREST_CRITTERS : TOWN_CRITTERS), dir = voidSide(d, 5) || pick([-1, 1]); let m;
   m = group(ANIMAL[k]());
   m.children[0].rotation.y = dir * PI / 2;
   const small = CRITTERS[k].h <= .3, target = pick([-1, 0, 1]);
   add('obstacle', k, -dir * 3, d, m, { h: CRITTERS[k].h, crossing: { dir, target, small } });
 }
 function updateSpawns(dt, step) {
+  canyonPlan();
   const sp = Math.max(13, .9 * G.speed);
   if ((G.next -= step) <= 0) { G.next = sp; const d = 75; if (!bigNear(d, 8) && !G.cross) spawnRow(d); else if (G.cross && !inGap(d, 6)) coinRow(pick([-1, 0, 1]), d, 6); else if (bridgeNear(d, 0)) spawnRow(d); }
   if ((G.tFocus -= step) <= 0) { G.tFocus = rand(30, 60); if (!inGap(82)) addPickup(pick(['coffee', 'milk', 'egg']), freeLane(82), 82); }
@@ -131,16 +158,26 @@ function updateSpawns(dt, step) {
   if ((G.tWeapon -= step) <= 0) { G.tWeapon = rand(150, 300); if (!inGap(86)) addPickup(pick(Object.keys(AMMO)), freeLane(86), 86); }
   if ((G.tRide -= step) <= 0) { G.tRide = rand(260, 480); if (!G.cross && G.flight <= 0) addPickup(pick(['bike', 'horse']), freeLane(88), 88); }
   if (G.tRocket !== null && (G.tRocket -= step) <= 0) { G.tRocket = null; if (!G.cross) addPickup('rocket', freeLane(80), 80, .9); }
+  overpassPlan();
   /* bridges every 15 to 40 seconds */
-  if ((G.tBridge -= dt) <= 0) { G.tBridge = rand(15, 40); const d = 165; if (!G.cross && !objs.some(o => o.kind === 'bridge') && !(G.rail && G.rail.from + RAILLEN > 0) && !objs.some(o => (o.kind === 'arch' || o.kind === 'board' || o.kind === 'critter') && Math.abs(o.d - d) < 40) && !crossSoon(500)) { const s = Math.random() < .5 ? 1 : 0; const bm = bridge(s, roadMesh.material.map, ground[0].material.map); add('bridge', 'bridge', 0, d, bm); for (const o of [...objs]) if ((o.type === 'cactus' || o.type === 'gap') && Math.abs(o.d - d) < 22) remove(o); for (const s2 of scenery) if (Math.abs(s2.d - d) < 24) s2.mesh.visible = false; } }
-  if ((G.tBoard -= step) <= 0) { G.tBoard = rand(450, 900); const d = 100; if (!bigNear(d, 25)) add('board', 'board', pick([-1, 0, 1]), d, obstacleMesh('board'), { h: 0 }); }
+  if ((G.tBridge -= dt) <= 0) { G.tBridge = creekOpen() ? rand(13, 22) : rand(15, 40); const d = 165; if (!G.cross && G.streetIndex !== 1 && !onBoot() && !deadNear(d) && !objs.some(o => o.kind === 'bridge') && !overRail(d, 45) && !(G.rail && G.rail.from + RAILLEN > 0) && !objs.some(o => (o.kind === 'arch' || o.kind === 'board' || o.kind === 'critter') && Math.abs(o.d - d) < 40) && !crossSoon(500)) { const s = !tribeNear(d) && Math.random() < .5 ? 1 : 0; const bm = bridge(s, roadMesh.material.map, ground[0].material.map, creekBridge(G.dist + d)); add('bridge', 'bridge', 0, d, bm); for (const o of [...objs]) if ((o.type === 'cactus' || o.type === 'gap') && Math.abs(o.d - d) < 22) remove(o); for (const s2 of scenery) if (Math.abs(s2.d - d) < 24) s2.mesh.visible = false; } }
+  if ((G.tBoard -= step) <= 0) { G.tBoard = rand(450, 900); const d = 100; if (!bigNear(d, 25) && !overRail(d, 25) && !tribeNear(d) && !deadNear(d)) add('board', 'board', pick([-1, 0, 1]), d, obstacleMesh('board'), { h: 0 }); }
   /* welcome arches */
   const owed = STREETS[(G.nextArch.i + 6) % 7][2] && G.crossDone !== G.nextArch.score;
   if (G.score >= G.nextArch.score - 60 && !G.cross && !owed && G.nextArch.ready) {
-    const s = STREETS[G.nextArch.i]; if (!bridgeNear(70, 10)) { const am = arch(s[0], G.arches % 2); am.scale.x = .84; add('arch', 'arch', 0, 70, am, { name: s[0], index: G.nextArch.i }); G.arches++; G.nextArch.ready = false; }
+    const s = STREETS[G.nextArch.i]; if (!bridgeNear(70, 10) && !overRail(70, 14)) { const am = arch(s[0], G.arches % 2); am.scale.x = .84; add('arch', 'arch', 0, 70, am, { name: s[0], index: G.nextArch.i }); G.arches++; G.nextArch.ready = false;
+      /* the creek starts at its own arch and is gone by the next; the railway gives way to it */
+      if (s[0] === 'Creek Street') { creekStart(G.dist + 73); G.tBridge = Math.min(G.tBridge, rand(6, 9)); if (G.rail) G.rail.from = Math.min(G.rail.from, 66 - RAILLEN); }
+      else creekEnd(G.dist + 68);
+      if (s[0] === 'Apache Territory') { G.tribe = { a: G.dist + 73, b: Infinity }; if (G.rail) G.rail.from = Math.min(G.rail.from, 66 - RAILLEN); rezone(73); }
+      else if (tribeNear(68)) { G.tribe = { a: G.tribe ? G.tribe.a : -Infinity, b: G.dist + 68 }; rezone(68); }
+      if (s[0] === 'Dead Man’s Alley') { G.deadLand = { a: G.dist + 73, b: Infinity }; if (G.rail) G.rail.from = Math.min(G.rail.from, 66 - RAILLEN); for (const o of [...objs]) if (o.kind === 'overpass' && o.d > 73) remove(o); rezone(73); }
+      else if (deadNear(68)) { G.deadLand = { a: deadZone().a, b: G.dist + 68 }; rezone(68); }
+      if (s[0] === 'Boot Hill Road' && G.rail) G.rail.from = Math.min(G.rail.from, 66 - RAILLEN);
+      if (s[0] === 'Canyon Road') { if (G.rail) G.rail.from = Math.min(G.rail.from, 66 - RAILLEN); } else canyonCut(G.dist + 68); }
   }
   /* railway beside the road */
-  if (!G.rail && (G.tRail -= dt) <= 0 && !G.cross && !crossSoon(650) && !objs.some(o => o.kind === 'bridge')) { G.tRail = rand(15, 30); startRail(); }
+  if (!G.rail && (G.tRail -= dt) <= 0 && !CREEK.length && !CANYON.length && G.streetIndex !== 1 && G.streetIndex !== 2 && !onBoot() && !tribeNear(140) && !deadNear(140) && !G.cross && !crossSoon(650) && !objs.some(o => o.kind === 'bridge')) { G.tRail = rand(15, 30); startRail(); }
 }
 function crossSoon(margin) { const i = G.nextArch.i; const at = G.nextArch.score; return STREETS[(i + 6) % 7][2] && G.score > at - 300 - margin; }
 
@@ -149,9 +186,17 @@ function crossSoon(margin) { const i = G.nextArch.i; const at = G.nextArch.score
 function fenced(side, w) { const h = Math.sin(Math.floor(w / 40) * 127.1 + side * 311.7) * 43758.5453; return h - Math.floor(h) < .34; }
 function sceneryItem(side, d, slot) {
   let m, x = 7, spin = false; const r = Math.random();
-  if (slot === 'pole') { m = linePole(); x = POLE_X; }
-  else if (slot === 'near') { m = fenced(side, (G.dist || 0) + d) ? boundary() : verge(); x = 3.5; }
+  const mining = onCanyonRoad() && (slot === 'mid' || slot === 'far');
+  const tribe = tribeNear(d);
+  const own = slot !== 'pole' && (deadNear(d) ? deadItem(side, slot, d) : !tribe && !mining && streetItem(side, slot, d));
+  if (own) { m = own.m; x = own.x; if (own.turn !== undefined) m.rotation.y = own.turn; }
+  else if (slot === 'wood') ({ m, x } = woodItem(side, d));
+  else if (slot === 'pole') { m = tribe ? standingTree() : linePole(); x = POLE_X; }
+  else if (tribe) { const v = villageItem(side, slot, d); m = v.m; x = v.x; if (v.turn !== undefined) m.rotation.y = v.turn; }
+  else if (mining && (slot === 'mid' ? r < .94 : r < .85)) ({ m, x } = slot === 'mid' ? canyonBuilding(side) : canyonDistant());
+  else if (slot === 'near') { m = !onCanyonRoad() && fenced(side, (G.dist || 0) + d) ? boundary() : verge(); x = 3.5; }
   else if (slot === 'far') { m = r < .7 ? nature() : poster(who); x = r < .7 ? rand(15, 32) : 4.8; }
+  else if (creekSide(d, 6) === side) { m = grove(); x = 17 + rand(0, 3); }
   else if (r < .08) { m = grove(); x = 7.8; }
   else if (r < .46) { m = shop(Math.random() * SHOPS.length | 0); m.rotation.y = -side * PI / 2; x = 7.6; }
   else if (r < .66) { m = pick(PLACES)(); m.rotation.y = -side * PI / 2 * .8; x = 8.4; spin = m.userData.spin; }
@@ -159,15 +204,15 @@ function sceneryItem(side, d, slot) {
   else if (r < .87) { m = pen(); x = 8; }
   else if (r < .95) { m = roadCart(); x = 4.9; m.rotation.y = rand(-.5, .5); }
   else { m = poster(who); x = 4.9; m.rotation.y = -side * .5; }
-  const item = { mesh: m, side, x: side * x, d, slot, spin };
+  const item = { mesh: m, side, x: side * x, d, slot, spin, over: x > 15, keep: slot === 'wood' && !tribe && !!own };
   placeScenery(item); if (inGap(d) || bridgeNear(d, 4)) m.visible = false; scene.add(m); return item;
 }
 /* put a piece of scenery on the curve; fences also turn to follow it */
 function placeScenery(s) {
   const aside = G.rail && G.rail.side === s.side && s.slot !== 'near' && s.d > G.rail.from - 8 && s.d < G.rail.from + RAILLEN + 8;
-  s.mesh.position.set(s.x + curveX(s.d) + (aside ? s.side * 5.5 : 0), 0, -s.d);
-  if (s.slot === 'near') { const dx = curveX(s.d + 5) - curveX(s.d - 5); s.mesh.rotation.y = -Math.atan2(dx, 10); s.mesh.scale.z = Math.hypot(10, dx) / 10; }
-  if (s.slot === 'pole') { const dx = curveX(s.d + POLE_GAP) - curveX(s.d); s.mesh.rotation.y = -Math.atan2(dx, POLE_GAP); s.mesh.scale.z = Math.hypot(POLE_GAP, dx) / POLE_GAP; }
+  s.mesh.position.set(s.x + curveX(s.d) + (aside ? s.side * 5.5 : 0), s.slot === 'near' || s.slot === 'pole' ? 0 : bankY(s.d, s.x), -s.d);
+  if (s.slot === 'near') { const dx = curveX(s.d + 5) - curveX(s.d - 5); s.mesh.rotation.y = -Math.atan2(dx, 10); s.mesh.scale.z = Math.hypot(10, dx) / 10; s.mesh.rotation.order = 'YXZ'; s.mesh.rotation.x = Math.atan2(hillY(s.d + 5) - hillY(s.d - 5), 10); }
+  if (s.slot === 'pole') { const dx = curveX(s.d + POLE_GAP) - curveX(s.d); s.mesh.rotation.y = -Math.atan2(dx, POLE_GAP); s.mesh.scale.z = Math.hypot(POLE_GAP, dx) / POLE_GAP; s.mesh.rotation.order = 'YXZ'; s.mesh.rotation.x = Math.atan2(hillY(s.d + POLE_GAP) - hillY(s.d), POLE_GAP); }
 }
 
 /* ---------- the railway and its trains ---------- */
@@ -206,28 +251,34 @@ function updateRail(step) {
 }
 
 function buildScenery() {
+  creekClear(); canyonClear();
   for (const s of scenery) scene.remove(s.mesh); scenery.length = 0;
-  for (const side of [-1, 1]) { for (let d = -10; d < 130; d += POLE_GAP) scenery.push(sceneryItem(side, d + (side > 0 ? 0 : 12), 'pole')); for (let d = -10; d < 130; d += 10) scenery.push(sceneryItem(side, d + 5, 'near')); for (let d = -6; d < 130; d += 9.5) scenery.push(sceneryItem(side, d, 'mid')); for (let d = 0; d < 130; d += 17) scenery.push(sceneryItem(side, d + rand(0, 6), 'far')); }
-  G.mesas = []; for (let i = 0; i < 6; i++) { const m = mesa(i % 3); m.position.set((i % 2 ? 1 : -1) * rand(35, 95), -1, -rand(150, 220)); m.scale.set(.8, .8, .8); scene.add(m); G.mesas.push(m); scenery.push({ mesh: m, fixed: true }); }
+  for (const side of [-1, 1]) { for (let d = -10; d < 130; d += POLE_GAP) scenery.push(sceneryItem(side, d + (side > 0 ? 0 : 12), 'pole')); for (let d = -10; d < 130; d += 10) scenery.push(sceneryItem(side, d + 5, 'near')); for (let d = -6; d < 130; d += 9.5) scenery.push(sceneryItem(side, d, 'mid')); for (let d = 0; d < 130; d += 17) scenery.push(sceneryItem(side, d + rand(0, 6), 'far')); for (let d = -8; d < 139; d += 7) scenery.push(sceneryItem(side, d, 'wood')); }
+  G.mesas = []; for (let i = 0; i < 6; i++) { const m = mesa(i % 3); m.position.set((i % 2 ? 1 : -1) * rand(35, 95), -1, -rand(150, 220)); m.scale.set(.8, .8, .8); scene.add(m); m.userData.noHill = true; G.mesas.push(m); scenery.push({ mesh: m, fixed: true }); }
   G.vultures = [0, 1, 2].map(i => { const v = bird('vulture'); scene.add(v); scenery.push({ mesh: v, fixed: true }); return v; });
 }
 function updateScenery(step, time) {
   for (let i = 0; i < scenery.length; i++) {
     const s = scenery[i]; if (s.fixed) continue;
     s.d -= step;
-    if (s.d < -14) { const span = s.slot === 'pole' ? 6 * POLE_GAP : s.slot === 'near' ? 140 : s.slot === 'mid' ? 142.5 : 136; scene.remove(s.mesh); scenery[i] = sceneryItem(s.side, s.d + span, s.slot); continue; }
+    if (s.d < -14) { const span = s.slot === 'pole' ? 6 * POLE_GAP : s.slot === 'near' ? 140 : s.slot === 'mid' ? 142.5 : s.slot === 'wood' ? 147 : 136; scene.remove(s.mesh); scenery[i] = sceneryItem(s.side, s.d + span, s.slot); continue; }
     placeScenery(s);
     if (s.slot === 'pole') {   /* the standing pole and its wires make way for a broken one, a bridge or a chasm */
       const broken = (from, to) => objs.some(o => o.type === 'fallpole' && o.side === s.side && o.d > from && o.d < to);
-      s.mesh.visible = !inGap(s.d) && !bridgeNear(s.d, 4) && !broken(s.d - 6, s.d + 6);
-      s.mesh.userData.wires.visible = !broken(s.d - 6, s.d + POLE_GAP + 6) && !inGap(s.d + POLE_GAP) && !bridgeNear(s.d + POLE_GAP, 4);
+      s.wanted = !deadNear(s.d) && poleAt((G.dist || 0) + s.d) === s.side;
+      s.mesh.userData.wires.visible = poleAt((G.dist || 0) + s.d + POLE_GAP) === s.side && !broken(s.d - 6, s.d + POLE_GAP + 6) && !inGap(s.d + POLE_GAP) && !bridgeNear(s.d + POLE_GAP, 4);
+      s.wanted = s.wanted && !broken(s.d - 6, s.d + 6) && voidSide(s.d, 6) !== s.side;
+      s.mesh.userData.wires.visible = s.mesh.userData.wires.visible && voidSide(s.d + POLE_GAP, 6) !== s.side;
     }
-    if (inGap(s.d) || bridgeNear(s.d, 4)) s.mesh.visible = false; else s.mesh.visible = true;
+    s.mesh.visible = !inGap(s.d) && !bridgeNear(s.d, 4) && !overRail(s.d, s.slot === 'far' ? 10 : 6) && (s.slot !== 'pole' || s.wanted) && !(s.slot === 'wood' && trackAt(s.d, s.side));
+    if (s.keep && voidSide(s.d, 6) === s.side) s.mesh.visible = false;
+    creekScenery(s); canyonScenery(s);
     if (s.spin) s.spin.rotation.z = time * 1.5;
   }
-  const show = (G.time % 110) < 40; for (const m of G.mesas) m.visible = show;
-  G.vultures.forEach((v, i) => { const a = time * .35 + i * 2.1; v.position.set(Math.cos(a) * (8 + i * 3), 14 + i * 2, -55 + Math.sin(a) * 9); v.rotation.y = -a; flap(v, time * .4 + i); });
+  const show = !deadNear(60) && (onCanyonRoad() || onBoot() || (G.time % 110) < 40); for (const m of G.mesas) m.visible = show;
+  G.vultures.forEach((v, i) => { const a = time * .35 + i * 2.1; v.position.set(Math.cos(a) * (8 + i * 3), 14 + i * 2, -55 + Math.sin(a) * 9); v.rotation.y = -a; flap(v, time * .4 + i); v.visible = !deadNear(40); });
   updateRail(step);
+  updateStreets(step, time);
 }
 
 /* ---------- effects ---------- */
@@ -257,11 +308,11 @@ function slideDust(t, floor) {
 /* ---------- the companion dog ---------- */
 /* Called with the button: runs just behind in a lane next to the runner, crosses to other lanes for coins and diamonds
    (any lane while the runner is in the air), steps round or leaps whatever is in its way, and cannot be hurt. */
-const DOG_TIME = 15, DOG_REST = 20, DOG_BACK = -1.05, DOG_BACK_RIDE = -1.6, DOG_BACK_LINE = -2.9;   /* distances are negative: behind the runner */
+const DOG_TIME = 15, DOG_REST = 20, DOG_BACK = -1.05, DOG_BACK_RIDE = -1.6, DOG_BACK_LINE = -2.9, DOG_SIZE = .68;   /* distances are negative: behind the runner */
 let hound = null;
 function callDog() {
   if (G.mode !== 'play' || G.dog || G.dogCool > 0) return;
-  if (!hound) { hound = group(ANIMAL.doberman(), shadowMesh()); hound.children[0].rotation.y = PI; hound.children[1].scale.set(.3, 1, .6); }
+  if (!hound) { hound = group(ANIMAL.doberman(), shadowMesh()); hound.children[0].rotation.y = PI; hound.children[0].scale.set(DOG_SIZE, DOG_SIZE, DOG_SIZE); hound.children[1].scale.set(.3 * DOG_SIZE, 1, .6 * DOG_SIZE); }
   const side = G.lane !== 0 ? 0 : pick([-1, 1]);
   G.dog = { left: DOG_TIME, d: -5.5, x: side * LANE, y: 0, air: false, lane: side, side: side || 1, user: G.lane, ph: 0, leaving: false };
   hound.position.set(G.dog.x + curveX(G.dog.d), 0, -G.dog.d); scene.add(hound); Sound.play('dog');
@@ -348,17 +399,22 @@ function startRide(type) {
   if (G.ride === type) { G.rideT = 12; return; }
   G.ride = type; G.rideT = 12; G.slide = 0; horse.cur = {}; player.cur = {}; Sound.play(type === 'horse' ? 'neigh' : 'rev');
 }
-function endRide() { G.ride = null; G.rideT = 0; player.cur = {}; }
+function endRide() { G.ride = null; G.rideT = 0; player.cur = {}; buddyLeave(); }
 function startFlight() { endRide(); G.flight = 9; G.slide = 0; G.vy = 0; player.cur = {}; Sound.play('launch'); for (let i = 0; i < 9; i++) coinRow(pick([-1, 0, 1]), 30 + i * 16, 6, 4);
   /* vultures and eagles share the sky */
-  for (const d of [75, 135]) { const k = pick(['vulture', 'eagle']); add('obstacle', 'flyer', pick([-1, 0, 1]), d, bird(k), { y: 1.45, bird: true, sound: k, speed: 4 }); } }
+  for (const d of [75, 135]) { const k = 'eagle'; add('obstacle', 'flyer', pick([-1, 0, 1]), d, bird(k), { y: 1.45, bird: true, sound: k, speed: 4 }); } }
 function endFlight() { G.flight = 0; G.safe = 1.5; G.vy = 0; player.cur = {}; }
 function setFocus(on) { G.focusOn = on; player.cur = {}; if (on) Sound.play('chime'); }
 function giveWeapon(type, ammo) { G.weapon = type; G.ammo = ammo || AMMO[type]; G.bossAmmo = ammo || 0; }
 function fire() {
-  if (G.mode !== 'play' || !G.weapon || G.ammo <= 0 || G.fireCool > 0 || (G.cross && G.cross.jumping) || G.flight > 0) return;
-  const w = G.weapon, lane = Math.round(G.x / LANE); G.ammo--; G.fireCool = w === 'gun' ? .2 : .4; G.anim = { w, t: 0 };
-  if (w === 'gun') { Sound.play('gun'); const m = prop('bullet', b => b.tube([0, 0, .3], [0, 0, -.3], .06, '#fff1a0', .03), 'glow'); scene.add(m); shots.push({ mesh: m, type: 'bullet', lane, d: 1, y: (G.ride ? 1.9 : 1.2) + G.y }); }
+  if (G.mode !== 'play' || G.cine || G.roar || !G.weapon || G.ammo <= 0 || G.fireCool > 0 || (G.cross && G.cross.jumping) || G.flight > 0) return;
+  const w = G.weapon, lane = buddyAim(Math.round(G.x / LANE)); G.ammo--; G.fireCool = w === 'gun' ? .2 : .4; G.anim = { w, t: 0 };
+  if (w === 'gun') {
+    /* the shot that will finish the leader gets its own camera, if nothing stands in its way */
+    const L = gangAlive().find(b => b.leader && b.hp <= 1 && Math.abs(b.x / LANE - lane) < .65 && b.d > 1 && b.d < 90);
+    if (L && !objs.some(o => destroyable(o) && !o.dead && Math.abs(o.lane - lane) < .6 && o.d > 0 && o.d < L.d)) { if (G.ammo <= 0) G.weapon = null; return startCine(L); }
+    Sound.play('gun');
+    const m = prop('bullet', b => b.tube([0, 0, .3], [0, 0, -.3], .06, '#fff1a0', .03), 'glow'); scene.add(m); shots.push({ mesh: m, type: 'bullet', lane, x0: G.x, d: 1, y: (G.ride ? 1.9 : 1.2) + G.y }); }
   else if (w === 'whip') { Sound.play('whip'); for (let i = 0; i < 10; i++) effect(spark('#c89a66'), G.x + (i - 5) * .35, 1.1, -3 - Math.sin(i / 3) * 3, 0, 0, 0, .25, -1, false); whipHit(); }
   else { Sound.play('throw'); const m = pickupMesh(w); scene.add(m); shots.push({ mesh: m, type: w, lane, d: 1, t: 0, y: 1.5 }); }
   if (G.ammo <= 0) { G.weapon = null; }
@@ -368,7 +424,7 @@ function destroy(o) { if (o.type === 'tnt') explode(o.lane, o.d); else burst(o.m
 function whipHit() {
   const l = G.x / LANE;
   for (const o of [...objs]) if (o.kind === 'obstacle' && (o.type === 'cactus' || o.crossing || o.bird) && Math.abs(o.lane - l) <= 1.3 && o.d > 0 && o.d < (o.type === 'cactus' ? 14 : 12)) destroy(o);
-  for (const b of bandits) if (!b.dying && Math.abs(b.x / LANE - l) <= 1.3 && b.d < 20) killBandit(b);
+  for (const b of bandits) if (!b.dying && Math.abs(b.x / LANE - l) <= 1.3 && b.d < 20) hitBandit(b, 'whip');
   const B = G.boss; if (B && B.state !== 'gone' && !B.dying && Math.abs(B.x / LANE - l) <= 1.3 && B.d > 0 && B.d < 12) hurtBeast(1);
 }
 function updateShots(dt, step) {
@@ -379,10 +435,10 @@ function updateShots(dt, step) {
       const b = bandits.find(o => !o.dying && Math.abs(o.x / LANE - s.lane) < .65 && o.d >= prev - 1.5 && o.d <= s.d + 1.5);
       const B = G.boss;
       if (B && !B.dying && B.state !== 'gone' && Math.abs(B.x / LANE - s.lane) < .7 && B.d >= prev - 2 && B.d <= s.d + 2) { hurtBeast(1); s.done = true; }
-      else if (b) { killBandit(b); s.done = true; }
+      else if (b) { hitBandit(b, 'gun'); s.done = true; }
       else if (hit) { destroy(hit); s.done = true; }
       if (s.d > 90) s.done = true;
-      s.mesh.position.set(s.lane * LANE + curveX(s.d), s.y, -s.d);
+      s.mesh.position.set(lerp(s.x0, s.lane * LANE, clamp(s.d / 9, 0, 1)) + curveX(s.d), s.y, -s.d);
     } else {
       s.t += dt; const k = Math.min(1, s.t / .45); s.d = 1 + 14 * k; s.mesh.position.set(s.lane * LANE + curveX(s.d), 1.5 * (1 - k) + Math.sin(PI * k) * 3, -s.d); s.mesh.rotation.x += dt * 12;
       if (k >= 1) { s.done = true; blast(s.lane, s.d, s.type); }
@@ -395,62 +451,9 @@ function updateShots(dt, step) {
 function blast(lane, d, type) {
   explode(lane, d);
   for (const o of [...objs]) if (destroyable(o) && Math.abs(o.d - d) < 35) destroy(o);
-  let n = 0; for (const b of bandits) if (!b.dying && Math.abs(b.d - d) < 35 && n < 2) { killBandit(b); n++; }
+  let n = 0; for (const b of bandits) if (!b.dying && Math.abs(b.d - d) < 35 && n < 2) { hitBandit(b, type); n++; }
   const B = G.boss; if (B && !B.dying && B.state !== 'gone' && B.d > -3 && Math.abs(B.d - d) < (type === 'grenade' ? 55 : 45)) hurtBeast(type === 'grenade' ? 2 : 1.5);
   if (type === 'molotov') { Sound.play('smash'); G.fireT = 1.6; G.fireD = d; }
-}
-
-/* ---------- bandits ---------- */
-function startWave() {
-  Sound.play('alarm');
-  for (let i = 0; i < 5; i++) {
-    const onHorse = i % 2 === 0, rider = new Actor('bandit' + i), g = new THREE.Group(); let h = null, bk = null;
-    if (onHorse) { h = new Actor('banditHorse' + i); g.add(h.mesh); } else { bk = bikeMesh(); g.add(bk); }
-    g.add(rider.mesh); g.rotation.y = PI; g.scale.set(1.2, 1.2, 1.2); scene.add(g);
-    const bag = i % 2 === 1 || Math.random() < .3; if (bag) { const s = prop('bag', b => { b.ball(0, 0, 0, .2, .24, .18, '#c9a45a'); b.tube([0, .2, 0], [0, .34, 0], .06, '#8a5a2a', .1); b.box(0, 0, -.19, .05, .18, .01, '#4f7f3a'); }); s.position.set(.38, 1.1, -.2); if (onHorse) s.position.set(.42, 1.45, -.45); g.add(s); }
-    const side = i % 2 ? 1 : -1;
-    bandits.push({ mesh: g, rider, horse: h, bike: bk, bag, lane: [-1, 0, 1, -1, 1][i], x: side * 9, d: 16 + i * 1.8, goal: 19 + i * 2.2, shot: rand(2.5, 4.5) + i * .4, aim: 0, weave: rand(2, 4), y: 0, vy: 0, ph: i, dying: 0 });
-  }
-  for (let i = 0; i < 2; i++) addPickup(pick(['gun', 'gun', 'grenade', 'molotov']), freeLane(45 + i * 20), 45 + i * 20);
-}
-function killBandit(b) {
-  b.dying = .001; Sound.play('hurt'); burst(b.mesh.position.x, 1.5, b.mesh.position.z, '#e8d2a8', 10, 4);
-  G.score += 0; if (b.bag) addPickup('diamond', clamp(Math.round(b.x / LANE), -1, 1), b.d);
-}
-function updateBandits(dt, step) {
-  if (!bandits.length) {
-    if (G.waveOn) { G.waveOn = false; G.nextWave = G.score + 3000; G.tRocket = 60; }
-    if (G.score >= G.nextWave && !G.cross && !G.boss && G.flight <= 0) { G.waveOn = true; startWave(); }
-    return;
-  }
-  const alive = bandits.filter(b => !b.dying).length;
-  if (alive && G.flight <= 0 && (!G.weapon || G.weapon === 'whip' || G.ammo <= 1) && !objs.some(o => o.kind === 'pickup' && AMMO[o.type] && o.type !== 'whip' && o.d > 8)) addPickup(pick(['gun', 'gun', 'grenade', 'molotov']), freeLane(48), 48);
-  for (const b of bandits) {
-    if (b.dying) { b.dying += dt; b.d -= step * .7; b.mesh.visible = b.dying < .25; b.mesh.position.set(b.x + curveX(b.d), 0, -b.d); continue; }
-    b.ph += dt * 13; b.d += (b.goal - b.d) * Math.min(1, dt * .9);
-    if ((b.weave -= dt) <= 0) { b.weave = rand(1.5, 3.5); b.lane = pick([-1, 0, 1]); }
-    let lane = b.lane;
-    if (alive <= 2) { const o = objs.find(o => o.kind === 'obstacle' && !o.crossing && o.lane === lane && o.d > b.d - 1 && o.d < b.d + 9); if (o) { if (o.type === 'gap' || Math.random() < .02) { if (b.y <= 0) b.vy = 7; } else b.lane = lane = [-1, 0, 1].find(l => l !== o.lane && Math.abs(l - o.lane) === 1); } }
-    b.x += (lane * LANE - b.x) * Math.min(1, dt * 3.5);
-    if (b.y > 0 || b.vy > 0) { b.vy -= 22 * dt; b.y = Math.max(0, b.y + b.vy * dt); if (!b.y) b.vy = 0; }
-    if (b.aim > 0) {
-      if (Math.random() < .5) effect(spark('#ff3a1e'), b.aimLane * LANE + curveX(b.d - 3), 1.2, -(b.d - 3), 0, 0, 0, .1, -1);
-      if ((b.aim -= dt) <= 0) { Sound.play('enemy'); const m = prop('ebullet', s => s.ball(0, 0, 0, .14, .14, .28, '#ff5a2a'), 'glow'); add('bullet', 'bullet', b.aimLane, b.d - 1, m, { y: 1.1, speed: 16 }); }
-    } else if ((b.shot -= dt) <= 0 && G.flight <= 0 && b.d < 30 && Math.abs(b.x) < 3) {
-      b.shot = rand(1.8, 3); const l = Math.round(G.x / LANE);
-      if (!objs.some(o => o.type === 'diamond' && o.lane === l && o.d > 0 && o.d < 36)) { b.aim = .35; b.aimLane = l; }
-    }
-    if (b.horse) { const seat = poseHorse(b.horse, b.y > 0 ? 'jump' : 'run', b.ph, b.vy); poseRider(b, seat, 'duckless'); }
-    else { b.bike.userData.wheels.forEach(w => w.rotation.x += dt * 40); b.mesh.rotation.z = (b.lane * LANE - b.x) * .08; poseRider(b, MOTO.seat, 'bike'); }
-    b.mesh.position.set(b.x + curveX(b.d), b.y, -b.d);
-  }
-  for (const b of bandits) if (b.dying > 1 || b.d < -10) { scene.remove(b.mesh); b.gone = true; }
-  bandits = bandits.filter(b => !b.gone);
-}
-function poseRider(b, seat, mode) {
-  const r = { ...b.rider.smooth(mode === 'bike' ? motoPose(b.rider) : humanPose('saddle', b.ph, G.time), .4) };
-  if (b.aim > 0) { r.RightUpperArm = [-1.55, 0, 0]; r.RightLowerArm = [0, 0, 0]; }
-  b.rider.apply(r, seat);
 }
 
 /* ---------- animal attacks ---------- */
@@ -471,6 +474,8 @@ function updateBeast(dt, step) {
     if (G.beastAt !== null && G.score >= G.beastAt && !G.cross && !bandits.length && G.flight <= 0) { G.beastAt = null; startBeast(); }
     return;
   }
+  if (G.roar) return;   /* the camera has it: see roar.js */
+  if (B.state === 'charge' && !B.shown && !B.dying && B.d <= 72 && B.d > 55 && !G.cine && !G.cross && G.flight <= 0 && !bandits.length && !objs.some(o => (o.kind === 'bridge' || o.kind === 'arch' || o.kind === 'board' || o.kind === 'overpass') && o.d > B.d - 30 && o.d < B.d + 6)) return startRoar(B);
   const g = B.mesh.children[0]; B.ph += dt * 14;
   if (B.dying) {
     B.dying += dt; B.d -= step * .8; g.rotation.z = Math.min(PI / 2, B.dying * 5); B.mesh.position.set(B.x + curveX(B.d), Math.min(.45, B.dying * 2), -B.d);
@@ -513,6 +518,7 @@ function startCrossing(variant) {
   }
   g.add(riseMesh(G.dist + d, roadMesh.material, lane), dangerLip()); scene.add(g);
   for (const o of [...objs]) if (o.kind !== 'pickup' || inGap(o.d)) remove(o);
+  creekEnd(G.dist + d - 22);
   if (G.boss) { scene.remove(G.boss.mesh); G.boss = null; }
   if (!G.ride) addPickup(pick(['bike', 'horse']), pick([-1, 0, 1]), 55);
   Sound.play('chime');
@@ -534,7 +540,7 @@ function updateCrossing(dt, step) {
     C.offer -= step;
     if (!G.ride && C.d > 75 && C.offer <= 0 && !objs.some(o => (o.type === 'bike' || o.type === 'horse') && o.d > 0)) { C.offer = 55; addPickup(pick(['bike', 'horse']), pick([-1, 0, 1]), Math.min(60, C.d - 20)); }
     /* steer onto the raised lane: ride up it */
-    const onRise = Math.abs(G.x / LANE - C.lane) <= .6;
+    const onRise = Math.abs(G.x / LANE - C.lane) <= .7;
     if (C.d <= 0) {
       if (G.cheat || G.flight > 0 || (G.ride && onRise)) {
         C.jumping = true; C.from = C.d; C.t = 0; C.speed = G.speed; C.side = pick([-1, 1]); C.flying = G.flight > 0; C.y0 = C.flying ? 4 : RISE_H; G.slide = 0; G.focusOn = false; G.safe = 9; C.peak = C.variant === 'train' ? 9 : 6.5;
@@ -547,7 +553,7 @@ function updateCrossing(dt, step) {
 }
 
 /* ---------- damage, death, continue ---------- */
-const immune = () => G.cheat || G.safe > 0 || G.flight > 0 || (G.cross && G.cross.jumping);
+const immune = () => G.roar || driving() || G.cine || G.cheat || G.safe > 0 || G.flight > 0 || (G.cross && G.cross.jumping);
 function damage(cause) {
   if (immune()) return false;
   burst(G.x, 1.2, 0, '#e8d2a8', 10, 4);
@@ -557,7 +563,7 @@ function damage(cause) {
 function die(cause) { G.mode = 'dying'; G.deadT = 0; G.cause = cause; Sound.play('crash'); }
 function gameOver() {
   G.mode = 'over';
-  const score = Math.floor(G.score), record = score > best; if (record) { best = score; store.set('best', best); }
+  const score = Math.floor(G.score), record = !G.test && score > best; if (record) { best = score; store.set('best', best); }
   const killed = Object.entries(G.kills).map(([k, n]) => `${BEASTS[k][0]} ×${n}`).join(', ');
   $('result').innerHTML = `<b class="big">${score.toLocaleString()}</b><span>● ${G.coins} coins · ◆ ${G.diamonds} diamonds</span><span>Best ${best.toLocaleString()}${record ? ' · new!' : ''}</span>${killed ? `<span>Animals killed: ${killed}</span>` : ''}`;
   const cost = G.continues + 1; $('cont').hidden = G.diamonds < cost; $('cont').textContent = `Continue (◆ ${cost})`;
@@ -577,10 +583,10 @@ function doContinue() {
 
 /* ---------- run state ---------- */
 function reset() {
-  clearAll(); endDog(); G.dogCool = 0; if (G.cross) scene.remove(G.cross.mesh); endRail(); if (G.boss) scene.remove(G.boss.mesh);
+  clearAll(); endRoar(); endDog(); G.dogCool = 0; endBuddy(false); G.buddyCool = 0; if (G.cross) scene.remove(G.cross.mesh); endRail(); if (G.boss) scene.remove(G.boss.mesh);
   Object.assign(G, { lane: 0, x: 0, y: 0, vy: 0, slide: 0, safe: 0, score: 0, dist: 0, coins: 0, diamonds: 0, continues: 0, speed: 12, ph: 0, ride: null, rideT: 0, flight: 0, roll: 0, rollTo: 0, focus: 0, focusOn: false, weapon: null, ammo: 0, fireCool: 0, anim: null, fireT: 0, kills: {}, cross: null, rail: null, boss: null,
-    next: 30, tFocus: 25, tDiamond: 240, tWeapon: 110, tRide: 170, tRocket: null, tBridge: rand(12, 25), tBoard: rand(300, 600), tRail: 2, railSide: 1, nextCritter: 260, nextWave: 3000, waveOn: false, arches: 0, street: 'Railroad Avenue', streetIndex: 0, loops: 0, crossDone: -1, beastAt: 1500 + Math.random() * 1500,
-    nextArch: { i: 0, score: 100, ready: true }, startPhase: Math.random() * 6 | 0, time: 0, bend: 0, dt: 0, timescale: 1, deadT: 0, boundKind: [0, 1], cheat: G.cheat || false });
+    next: 30, tFocus: 25, tDiamond: 240, tWeapon: 110, tRide: 170, tRocket: null, tBridge: rand(12, 25), tBoard: rand(300, 600), tRail: 2, railSide: 1, nextCritter: 260, nextWave: 3000, waveOn: false, arches: 0, street: 'Railroad Avenue', streetIndex: 0, loops: 0, crossDone: -1, tribe: null, deadLand: null, overSeen: -1, overDue: 0, overCount: 0, overDir: 1, beastAt: 1500 + Math.random() * 1500,
+    nextArch: { i: 0, score: 100, ready: true }, startPhase: Math.random() * 6 | 0, time: 0, bend: 0, dt: 0, timescale: 1, deadT: 0, boundKind: [0, 1], cheat: G.cheat || false, cine: null, tribeWave: null, gang: 'bandit', roar: null });
   horse.cur = {}; player.cur = {}; mount.position.set(0, 0, 0); mount.rotation.set(0, 0, 0);
   buildScenery();
 }
@@ -595,12 +601,30 @@ function updateStreet() {
   /* after the last street the sequence loops and the speed jumps */
   if (G.nextArch.i === 0 && G.nextArch.score > 100 && G.score >= G.nextArch.score - 60 && G.loopedAt !== G.nextArch.score) { G.loopedAt = G.nextArch.score; G.loops++; G.speed += 3; }
 }
-const speedCap = () => (G.loops === 0 && G.streetIndex === 0 ? 28 : 28 + 32 * clamp((G.score - 10000) / 66000, 0, 1) + 4 * G.loops) + (G.flight > 0 ? 8 : 0);
+/* the first time round the pace creeps up from street to street (26 to 34); each further loop starts faster */
+const speedCap = () => Math.min(60, G.loops === 0 ? 26 + 8 * clamp(G.score / LOOP, 0, 1) : 34 + 4 * G.loops + 6 * clamp(G.score / LOOP - G.loops, 0, 1)) + (G.flight > 0 ? 8 : 0);
+/* testing only: begin at any street, or just short of the jump that ends it */
+function startAt(street, loop = 0, atEnd = false) {
+  const base = loop * LOOP, i = atEnd ? (street + 1) % 7 : street;
+  const at = atEnd ? (i ? base + STREETS[i][1] : base + LOOP) : base + STREETS[street][1];
+  const score = atEnd ? at - 900 : at;
+  if (!score) return;                                  /* the ordinary start */
+  G.test = true; G.loops = loop; G.loopedAt = loop ? base : undefined;
+  G.streetIndex = street; G.street = STREETS[street][0]; G.boundKind = [street % 4, (street + 1) % 4];
+  G.score = G.dist = score;
+  G.nextArch = atEnd ? { i, score: at, ready: true } : { i: street, score: at + 100, ready: true };
+  G.crossDone = atEnd ? -1 : at + 100;
+  G.speed = speedCap() - 2; G.safe = 3;
+  G.nextWave = score + 2500; G.beastAt = score + 1200; G.nextCritter = score + 260;
+  buildScenery();
+  if (street === 2) creekStart(G.dist + (atEnd ? 0 : 40));
+}
 
 /* ---------- input ---------- */
 function input(k) {
-  if (G.mode !== 'play' || (G.cross && (G.cross.jumping || G.cross.falling))) return;
+  if (G.mode !== 'play' || G.cine || G.roar || (G.cross && (G.cross.jumping || G.cross.falling))) return;
   if (k === 'left' || k === 'right') { const l = clamp(G.lane + (k === 'left' ? -1 : 1), -1, 1); if (l !== G.lane) { G.lane = l; if (G.flight <= 0) Sound.play('lane'); } }
+  if (driving()) return;   /* the buddy has the reins */
   if (G.flight > 0) {   /* every sideways swipe in the air is a barrel roll that way */
     if (k === 'left' || k === 'right') { G.rollTo += k === 'left' ? -TAU : TAU; Sound.play('lane'); }
     return;
@@ -610,7 +634,7 @@ function input(k) {
 }
 let lastTap = 0, tapTimer = null;
 function tap() {
-  if (G.mode !== 'play') return;
+  if (G.mode !== 'play' || G.cine || G.roar) return;
   const now = performance.now(), canFocus = G.focus >= 100 || G.focusOn;
   if (canFocus && now - lastTap < 300) { clearTimeout(tapTimer); tapTimer = null; lastTap = 0; setFocus(!G.focusOn); return; }
   lastTap = now;
@@ -624,8 +648,10 @@ function update(dt) {
   if (G.mode !== 'play') return;
   const C = G.cross;
   if (C) C.trail = !!(C.landed && G.dog && G.dog.air);
-  const ts = C && (C.jumping || C.falling || C.trail) ? .35 : G.focusOn ? .45 : 1; G.timescale = ts;
-  if (G.focusOn) { G.focus -= 10 * dt; if (G.focus <= 0) { G.focus = 0; setFocus(false); } }
+  let ts = C && (C.jumping || C.falling || C.trail) ? .35 : G.focusOn ? .45 : 1;
+  const slow = updateCine(dt); ts = Math.min(ts, slow);
+  if (G.roar) ts = Math.min(G.focusOn ? .14 : ts, updateRoar(dt, G.speed * G.timescale * dt)); G.timescale = ts;
+  if (G.focusOn && !G.roar) { G.focus -= 10 * dt; if (G.focus <= 0) { G.focus = 0; setFocus(false); } }
   const t = dt * ts; G.dt = t; G.time += t;
   if (C && C.falling) return updateFall(t);
   G.speed = Math.min(speedCap(), G.speed + .25 * t);
@@ -638,6 +664,7 @@ function update(dt) {
   G.ph += t * (G.ride ? 11 + v * .12 : TAU * (1.85 + Math.min(v - 12, 24) * .018));
   G.safe = Math.max(0, G.safe - t); G.slide = Math.max(0, G.slide - t); G.fireCool -= t;
   if (G.anim && (G.anim.t += t) > .4) G.anim = null;
+  updateBuddy(t, step);
   /* rider height */
   G.x += (G.lane * LANE - G.x) * Math.min(1, t * 16);
   if (C && C.jumping) {
@@ -651,7 +678,7 @@ function update(dt) {
     const floor = riseAt(0, G.x);
     if (G.y > floor || G.vy > 0) { G.vy -= 22 * t; G.y += G.vy * t; if (G.y <= floor) { G.y = floor; G.vy = 0; } } else G.y = floor;
   }
-  if (G.ride && !(C && (C.jumping || (!C.landed && C.d < 200)))) { G.rideT -= t; if (G.rideT <= 0) { if (G.ride === 'horse') Sound.play('neigh'); endRide(); G.safe = 1; } }
+  if (G.ride && !(C && (C.jumping || (!C.landed && C.d < 200)))) { G.rideT -= t; if (G.rideT <= 0) { if (G.ride === 'horse') Sound.play('neigh'); endRide(); G.safe = Math.max(G.safe, 1); if (G.buddy) G.safe = 2.5; } }
 
   updateStreet(); updateSpawns(t, step); updateCrossing(t, step); updateBandits(t, step); updateBeast(t, step); updateShots(t, step);
   updateObjects(t, step); updateDog(t, step); updateEffects(t, step);
@@ -665,7 +692,7 @@ function update(dt) {
   if (G.slide > 0 && !G.ride && G.flight <= 0 && G.y - floor < .05 && !(C && C.jumping)) slideDust(t, floor);
   /* in the saddle: the horse neighs on mounting, now and then on the way, and when its time is up */
   if (G.ride !== 'horse') { G.yee = rand(2.8, 4); G.nei = rand(5.5, 7); }
-  else if (!(C && !(C.landed && !C.trail) && (C.jumping || C.falling || C.trail || C.d < 30)) && (G.yee = (G.yee || 3) - t) <= 0) { G.yee = rand(7, 13); G.nei = Math.max(G.nei || 0, 2.2); Sound.play(who === 'cowgirl' ? 'yeehaw_f' : 'yeehaw'); }
+  else if (who.startsWith('cow') && !(C && !(C.landed && !C.trail) && (C.jumping || C.falling || C.trail || C.d < 30)) && (G.yee = (G.yee || 3) - t) <= 0) { G.yee = rand(7, 13); G.nei = Math.max(G.nei || 0, 2.2); Sound.play(who === 'cowgirl' ? 'yeehaw_f' : 'yeehaw'); }
   if (G.ride === 'horse' && !(C && !(C.landed && !C.trail) && (C.jumping || C.falling || C.trail || C.d < 30)) && G.rideT > 3 && (G.nei = (G.nei || 6) - t) <= 0) { G.nei = rand(6, 9); G.yee = Math.max(G.yee || 0, 2.4); Sound.play('neigh'); }
   Sound.loop('gallop', G.ride === 'horse' && grounded, .34, () => Sound.play('gallop'), t);
   /* one footfall for every half stride */
@@ -700,13 +727,15 @@ function updateObjects(t, step) {
       x = o.lane * LANE;
     }
     if (o.bird) { flap(o.mesh, G.time); if (!o.called && o.d < 45) { o.called = true; Sound.play(o.sound); } }
-    if (o.kind === 'pickup') { y = o.y + (o.y ? Math.sin(G.time * 5 + o.d * .4) * .1 : 0) + riseAt(o.d, o.lane * LANE); if (o.type === 'coin' || o.type === 'diamond') o.mesh.rotation.y = G.time * 4; else if (o.type !== 'bike' && o.type !== 'horse') { o.mesh.children[0].rotation.y = G.time * (o.type === 'milk' ? 3 : 2); if (o.type === 'milk') o.mesh.children[0].rotation.z = .5; } else o.mesh.children[1].rotation.y = G.time * 2; }
+    if (o.kind === 'pickup') { y = o.y + (o.y ? Math.sin(G.time * 5 + o.d * .4) * .1 : 0) + riseAt(o.d, o.lane * LANE); if (o.type === 'coin' || o.type === 'diamond') o.mesh.rotation.y = G.time * 4; else if (o.type !== 'bike' && o.type !== 'horse') { o.mesh.children[0].rotation.y = G.time * (o.type === 'milk' ? 3 : 2); if (o.type === 'milk') o.mesh.children[0].rotation.z = .5; } else if (o.type === 'bike') o.mesh.children[0].rotation.y = G.time * 1.3; }
     const u = o.mesh.userData;
     if (u.pole) updatePole(o, t);
+    if (u.fall) updateRockfall(o, t);
     if (u.frame) { u.frame.position.x = -o.lane * LANE; o.mesh.rotation.y = -Math.atan2(curveX(o.d + 3) - curveX(o.d - 3), 6); if (o.duck) u.lift(G.ride ? .85 : 0); }   /* boards hang higher for riders, who still have to duck */
     o.mesh.position.set(x + curveX(o.d), y, -o.d);
     if (o.kind === 'bridge') { o.mesh.position.x = 0; u.bend(o.d, G.dist); }   /* bent vertex by vertex, like the road */
     o.mesh.visible = !(o.kind !== 'pickup' && inGap(o.d, 6));
+    if (o.kind === 'overpass') { updateOverpass(o); continue; }
     /* lane-based collision: the object crosses the runner's depth */
     const half = o.long || .4;
     if (o.done || o.prev < -half || o.d > half) continue;
@@ -716,7 +745,7 @@ function updateObjects(t, step) {
     else if (o.kind === 'bullet') { if (near < .5 && G.y < .7 && damage('bullet')) remove(o); }
     else if (o.kind === 'board') { if (near < .55 && G.ride && G.slide <= 0 && damage('board')) remove(o); }
     else if (o.kind === 'obstacle' && near < .55) {
-      const hit = G.flight > 0 ? o.bird && o.sound !== 'hawk' : o.bird ? G.slide <= 0 && G.y < 1.3 : o.duck ? !(G.slide > 0 && G.y < .35) : G.y < o.h;
+      const hit = G.flight > 0 ? o.bird && o.sound !== 'hawk' : o.bird ? G.slide <= 0 && G.y < (o.swoop ? 2.6 : 1.3) : o.duck ? !(G.slide > 0 && G.y < .35) : G.y < o.h;
       if (hit && G.flight > 0 && o.bird) { endFlight(); G.safe = 1.5; burst(G.x, 3.2, 0, '#e8d2a8', 14, 5); Sound.play('crash'); remove(o); }
       else if (hit && damage(o.type)) { o.done = true; if (o.type !== 'gap') destroy(o); }
     }
@@ -730,7 +759,7 @@ function collect(o) {
   else if (t === 'coffee' || t === 'milk' || t === 'egg') { G.focus = Math.min(100, G.focus + 25); Sound.play('chime'); }
   else if (AMMO[t]) { giveWeapon(t, o.ammo); Sound.play('chime'); }
   else if (t === 'rocket') startFlight();
-  else if (t === 'bike' || t === 'horse') { if (G.flight > 0) return; startRide(t); }
+  else if (t === 'bike' || t === 'horse') { if (G.flight > 0 || (G.buddy && G.buddy.phase !== 'out')) return void remove(o); startRide(t); if (t === 'bike') { const hue = o.mesh.children[0].userData.hue; bike.children[0].geometry = bikeBody(hue); bike.userData.hue = hue; } }
   if (t !== 'horse' && t !== 'bike') burst(o.mesh.position.x, o.y + (G.flight > 0 ? 0 : G.y * .3), 0, t === 'diamond' ? '#8ff6ff' : '#ffe680', 5, 3);
   remove(o);
 }
