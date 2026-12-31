@@ -14,6 +14,7 @@ function bowMesh(drawn) {
     if (drawn) { b.tube([0, .36, 0], [0, -.3, 0], .011, '#d9b77a', .011, 5); b.tube([0, -.3, 0], [0, -.4, 0], .035, '#cfd4d8', .002, 4); for (const x of [-.035, .035]) b.tri([0, .34, 0], [x, .39, 0], [0, .24, 0], '#b0402c'); }
   });
 }
+const bagMesh = () => prop('bag', q => { q.ball(0, 0, 0, .2, .24, .18, '#c9a45a'); q.tube([0, .2, 0], [0, .34, 0], .06, '#8a5a2a', .1); q.box(0, 0, -.19, .05, .18, .01, '#4f7f3a'); });
 const quiverMesh = () => prop('quiver', b => {
   b.tube([.1, -.12, -.17], [-.13, .42, -.19], .065, '#7a4a2a', .082, 8); b.tube([-.09, .32, -.188], [-.11, .36, -.189], .088, '#2e8c86', .088, 8);
   for (let i = 0; i < 4; i++) { const x = -.17 + i * .03, z = -.21 + (i % 2) * .04; b.tube([-.12 + i * .012, .4, z], [x - .02, .6, z], .008, '#d9b77a', .008, 4); b.tri([x - .02, .62, z], [x - .065, .53, z], [x - .01, .5, z], i % 2 ? '#f4efe2' : '#b0402c'); b.tri([x - .02, .62, z], [x + .025, .54, z], [x - .01, .5, z], '#f4efe2'); }
@@ -45,7 +46,7 @@ function startWave() {
     g.add(rider.mesh); g.rotation.y = PI; g.scale.set(1.2, 1.2, 1.2); scene.add(g);
     const b = { mesh: g, rider, horse: h, bike: bk, archer: tribe, lane: [-1, 0, 1, -1, 1][i], hp: 1, d: 16 + i * 1.8, goal: 19 + i * 2.2, shot: rand(2.5, 4.5) + i * .4, aim: 0, weave: rand(2, 4), y: 0, vy: 0, ph: i, dying: 0 };
     if (tribe) { b.bow = bowMesh(false); b.drawn = bowMesh(true); b.drawn.visible = false; rider.by.LeftHand.add(b.bow, b.drawn); b.bow.position.set(0, -.02, 0); b.drawn.position.set(0, -.02, 0); rider.by.Spine.add(quiverMesh()); }
-    b.bag = i % 2 === 1 || Math.random() < .3; if (b.bag) { const s = prop('bag', q => { q.ball(0, 0, 0, .2, .24, .18, '#c9a45a'); q.tube([0, .2, 0], [0, .34, 0], .06, '#8a5a2a', .1); q.box(0, 0, -.19, .05, .18, .01, '#4f7f3a'); }); s.position.set(.38, 1.1, -.2); if (onHorse) s.position.set(.42, 1.45, -.45); g.add(s); }
+    b.bag = i % 2 === 1 || Math.random() < .3; if (b.bag) { const s = bagMesh(); s.position.set(.38, 1.1, -.2); if (onHorse) s.position.set(.42, 1.45, -.45); g.add(s); }
     const side = i % 2 ? 1 : -1; b.x = side * (voidSide(16) === side ? 2.6 : 9);
     bandits.push(b);
   }

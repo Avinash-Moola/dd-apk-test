@@ -5,6 +5,19 @@ const LANE = 1.55, ROAD = 2.7, RAILX = 5.3;   /* lane width, road half-width and
 
 /* ---------- signs: canvas textures, cached by text ---------- */
 const SIGNS = {};
+/* one flat panel for each size, shared by every sign */
+const SIGNGEO = {};
+function signGeo(w, h) {
+  const key = w + 'x' + h;
+  if (!SIGNGEO[key]) {
+    const geo = new THREE.BufferGeometry(), x = w / 2, y = h / 2;
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-x,-y,0, x,-y,0, x,y,0, -x,-y,0, x,y,0, -x,y,0]), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0,0, 1,0, 1,1, 0,0, 1,1, 0,1]), 2));
+    geo.computeVertexNormals();
+    SIGNGEO[key] = geo;
+  }
+  return SIGNGEO[key];
+}
 function sign(text, w, h, bg = '#e9d3a2', fg = '#4a2410', draw) {
   const key = text + bg + w;
   if (!SIGNS[key]) {
@@ -16,11 +29,7 @@ function sign(text, w, h, bg = '#e9d3a2', fg = '#4a2410', draw) {
     else { let s = Math.min(c.height * .62, 64); do { g.font = s + 'px "Lilita One", Impact, sans-serif'; s -= 2; } while (g.measureText(text).width > c.width - 24 && s > 10); g.fillText(text, c.width / 2, c.height / 2 + 2); }
     SIGNS[key] = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
   }
-  const geo = new THREE.BufferGeometry(), x = w / 2, y = h / 2;
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-x,-y,0, x,-y,0, x,y,0, -x,-y,0, x,y,0, -x,y,0]), 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0,0, 1,0, 1,1, 0,0, 1,1, 0,1]), 2));
-  geo.computeVertexNormals();
-  return new THREE.Mesh(geo, SIGNS[key]);
+  return new THREE.Mesh(signGeo(w, h), SIGNS[key]);
 }
 const group = (...kids) => { const g = new THREE.Group(); for (const k of kids) g.add(k); return g; };
 const at = (m, x, y, z, ry = 0) => { m.position.set(x, y, z); m.rotation.y = ry; return m; };
@@ -172,7 +181,7 @@ function bridge(steel, roadTex, sandTex, stream = 0) {
     if (!TEXMAT[key]) TEXMAT[key] = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, side: THREE.DoubleSide });
     const geo = new THREE.BufferGeometry(), U = new Float32Array(P.length / 3 * 2);
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(C), 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(U, 2)); geo.computeVertexNormals();
+    geo.setAttribute('uv', new THREE.BufferAttribute(U, 2)); geo.computeVertexNormals(); geo.own = true;
     textured.push({ attr: geo.attributes.uv, P: Float32Array.from(P), uw, ul });
     add(new THREE.Mesh(geo, TEXMAT[key]));
   };

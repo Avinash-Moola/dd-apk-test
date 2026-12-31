@@ -90,13 +90,17 @@ function adPaint(c, W, H, kind, title) {
 function adSign(w, h) {
   const kinds = Object.keys(ADS).filter(k => k !== 'street' && k !== lastAd);
   const kind = Math.random() < .2 ? 'street' : pick(kinds); lastAd = kind;
-  const title = kind === 'street' ? G.street.toUpperCase() : ADS[kind][0], key = kind + '|' + title + '|' + w + 'x' + h;
+  const title = kind === 'street' ? G.street.toUpperCase() : ADS[kind][0];
+  const m = sign('', w, h); m.material = adMat(kind, title, w, h); m.userData.ad = kind;
+  return m;
+}
+function adMat(kind, title, w, h) {
+  const key = kind + '|' + title + '|' + w + 'x' + h;
   if (!AD_MAT[key]) {
     const c = document.createElement('canvas'); c.width = 384; c.height = Math.round(384 * h / w);
     adPaint(c.getContext('2d'), c.width, c.height, kind, title);
     const t = new THREE.CanvasTexture(c); t.anisotropy = 4;
     AD_MAT[key] = new THREE.MeshBasicMaterial({ map: t });
   }
-  const m = sign('', w, h); m.material = AD_MAT[key]; m.userData.ad = kind;
-  return m;
+  return AD_MAT[key];
 }
