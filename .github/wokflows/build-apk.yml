@@ -51,7 +51,7 @@ jobs:
         run: |
           test -f package.json
           test -f package-lock.json
-          test -f capacitor.config.ts
+          test -f capacitor.config.json
           test -f www/index.html
           test -f android/gradlew
           test -d android/app
