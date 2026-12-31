@@ -80,11 +80,14 @@ const CHARGEO = {};
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 function charGeometry(name) {
   if (CHARGEO[name]) return CHARGEO[name];
-  const src = RAW[name], p = new Int16Array(bytes(src.p).buffer), sk = bytes(src.s), ix = new Uint16Array(bytes(src.i).buffer), c = bytes(src.c), n = ix.length;
+  /* 'model:variant' is the same model without its spear (the last 496 triangles), optionally with its cloth re-dyed */
+  const [base, dye] = name.split(':'), src = RAW[base], p = new Int16Array(bytes(src.p).buffer), sk = bytes(src.s), ix = new Uint16Array(bytes(src.i).buffer), c = bytes(src.c), n = ix.length - (dye ? 496 * 3 : 0);
+  const to = dye && dye[0] === '#' ? hex(dye) : null;
   const pos = new Float32Array(n*3), col = new Float32Array(n*3), si = new Uint16Array(n*4), sw = new Float32Array(n*4), low = [];
   for (let i = 0; i < n; i++) {
     const q = ix[i]*3, t = (i/3|0)*3;
     for (let k = 0; k < 3; k++) { pos[i*3+k] = p[q+k] / 4000; col[i*3+k] = c[t+k] / 255; }
+    if (to) { const R = c[t], G_ = c[t+1], B = c[t+2], cloth = base === 'apacheMan' ? G_ > R * 1.15 && G_ > B * 1.15 : G_ > R * 1.5 && B > R * 1.4; if (cloth) for (let k = 0; k < 3; k++) col[i*3+k] = Math.min(1, to[k] * G_ / 120); }
     si[i*4] = sk[q]; si[i*4+1] = sk[q+1]; sw[i*4+1] = sk[q+2] / 255; sw[i*4] = 1 - sk[q+2] / 255;
     if (i % 23 === 0) low.push([[pos[i*3], pos[i*3+1], pos[i*3+2]], sk[q]]);
   }

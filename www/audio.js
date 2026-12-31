@@ -3,8 +3,8 @@
 const store = { get(k, d) { try { const v = localStorage.getItem('dune_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem('dune_' + k, JSON.stringify(v)); } catch (e) {} } };
 const CLIPS = 'alarm bear blip boom buffalo chime coin crash dog eagle enemy engine fall foot0 foot1 foot2 gallop gun hawk horn horn2 hurt jump lane launch lion longhorn music neigh prairie rabbit rev rocket sheep slide smash snake splash step throw thud train vulture whip wind wolf yeehaw yeehaw_f'.split(' ');
 /* loop start and length in seconds; the files carry a little wrapped audio on both sides */
-const LOOPS = { music: [.5, 58.1818], engine: [.25, 2.0], rocket: [.25, 2.0], wind: [.25, 9.0], train: [.25, 2.0] };
-const VOLUME = { foot: .32, lane: .5, jump: .55, coin: .32, chime: .6, gallop: .65, neigh: .8, sheep: .6, train: .75, horn: .85, horn2: .7, wind: .22, engine: .6, rev: .9, blip: .65, rocket: .5, yeehaw: .7, yeehaw_f: .65, gun: 1, boom: 1 };
+const LOOPS = { music: [.5, 58.1818], engine: [.25, 1.7159], rocket: [.25, 2.0], wind: [.25, 9.0], train: [.25, 2.0] };
+const VOLUME = { foot: .32, lane: .5, jump: .55, coin: .32, chime: .6, gallop: .65, neigh: .8, sheep: .6, train: .75, horn: .85, horn2: .7, wind: .22, engine: .6, rev: .8, blip: .65, whip: .75, rocket: .5, yeehaw: 1, yeehaw_f: 1, gun: 1, boom: 1 };
 const Sound = {
   ac: null, music: store.get('music', true), sfx: store.get('sfx', true), files: {}, buf: {}, held: {}, loops: {}, played: {},
   /* downloading is silent; decoding and playing wait for the first tap */
