@@ -271,7 +271,7 @@ const TINT = { road: [1, 1, 1], ground: [1, 1, 1] };
 function updateStreets(step, time) {
   const dist = G.dist || 0;
   /* the earth takes the colour of the country */
-  const want = onCotton() ? [[.98, .97, .9], [.78, .9, .58]] : onBoot() ? [[.98, .96, .95], [.98, .9, .82]] : deadNear(10) ? [[1, .9, .78], [1, .86, .66]] : [[1, 1, 1], [1, 1, 1]], k = Math.min(1, (G.dt || .016) * 1.5);
+  const want = onCotton() ? [[.98, .97, .9], [.78, .9, .58]] : onBoot() ? [[.98, .96, .95], [.98, .9, .82]] : [[1, 1, 1], [1, 1, 1]], k = Math.min(1, (G.dt || .016) * 1.5);
   for (const [i, key] of ['road', 'ground'].entries()) for (let j = 0; j < 3; j++) TINT[key][j] += (want[i][j] - TINT[key][j]) * k;
   roadMesh.material.color.setRGB(...TINT.road); for (const g of ground) g.material.color.setRGB(...TINT.ground);
   for (const [kind, on] of [['c', onCotton()], ['b', onBoot()], ['s', deadNear(30)]]) {

@@ -8,19 +8,20 @@ function warmList() {
   SHOPS.forEach((s, i) => add(() => shop(i)));
   [...PLACES, ...FARMS, ...Object.values(HOMES), ...Object.values(RUINS), ...Object.values(RELICS)].forEach(f => add(() => f()));
   NATURE.forEach((make, i) => add(() => tprop('nature' + i, make)));
-  add(grove, pen, verge, boundary, roadCart, () => poster(who), linePole, standingTree, cottonwood, miningCamp, lumberYard, coffin, bigSkull, skeleton, coil, wreckBoard, wreckBike);
+  add(grove, pen, verge, boundary, roadCart, () => poster(who), linePole, standingTree, cottonwood, miningCamp, lumberYard, coffin, bigSkull, hornSkull, buffSkull, skeleton, coil, wreckBike);
   for (const side of sides) {
     for (const low of [true, false]) add(() => breakPole(side, low), () => breakTree(side, low));
-    add(() => cottonVerge(side), () => bootVerge(side), () => deadVerge(side), () => woodItem(side, 50), () => forestVerge(side, 50));
-    for (const v of n(3)) add(() => cliffPiece(v, side));
+    add(() => cottonVerge(side), () => bootVerge(side), () => woodItem(side, 50), () => forestVerge(side, 50));
+    for (const k of [1, 2, 3]) add(() => leanTree(side, k));
     for (const slot of ['mid', 'far']) add(() => villageItem(side, slot, 50));
     for (const which of ['near', 'far']) for (const v of n(5)) add(() => creekShore(which, side, v));
     for (const kind of ['canyon', 'creek', 'apache']) add(() => overpass(kind, side, 0, side));
     add(() => rockfallMesh('column', side, side), () => rockfallMesh('boulder', side, 0));
   }
   for (const [name] of STREETS) for (const style of [0, 1]) add(() => arch(name, style));
-  for (const i of n(3)) add(() => mesa(i), () => butte(i), () => spire(i % 2), () => farCrag(i % 2), () => duneField(i), () => farDune(i), () => fluffCloud(i), () => sandPiece(i), () => litterPiece('c', i), () => litterPiece('b', i));
+  for (const i of n(3)) add(() => mesa(i), () => butte(i), () => spire(i % 2), () => farCrag(i % 2), () => fluffCloud(i), () => sandPiece(i), () => litterPiece('c', i), () => litterPiece('b', i));
   for (const i of n(6)) add(() => scrub(i));
+  for (const i of n(4)) add(() => growth(i));
   for (const k of ['eagle', 'hawk', 'vulture']) add(() => bird(k));
   for (const k in ANIMAL) add(() => ANIMAL[k]());
   for (const k of new Set([...Object.keys(OBST), ...Object.keys(EXTRA_OBST)])) for (const lane of [-1, 0, 1]) if (EXTRA_OBST[k] || CREEK_OBST[k] || k === 'beam' || k === 'board' || PROPS['o_' + k]) add(() => obstacleMesh(k, lane));
@@ -63,7 +64,8 @@ async function warmUp(say) {
   if (!canyonParts) canyonParts = canyonMeshes();
   if (!creekParts) creekParts = creekMeshes();
   if (!FOREST) forestInit();
-  const sheets = [canyonParts.mesh, ...creekParts.all, FOREST.floor, FOREST.mud];
+  if (!DUNES) duneInit();
+  const sheets = [canyonParts.mesh, ...creekParts.all, FOREST.floor, FOREST.mud, DUNES.mesh];
   /* one quiet drawing of each hands it to the graphics chip and builds its shader */
   const all = [...made.values()];
   for (let i = 0; i < all.length; i += 40) {
