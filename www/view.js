@@ -20,6 +20,7 @@ function updateSky() {
     G.phaseName = PHASES[(t < .5 ? i : j)][0];
   } else G.phaseName = '';
   const A = PHASES[i], B = PHASES[j], top = mixHex(A[1], B[1], t), hor = mixHex(A[2], B[2], t), light = mixHex(A[3], B[3], t);
+  const dusk = duskSky(top, hor, light);
   const css = c => `rgb(${c.map(v => v * 255 | 0).join(',')})`, key = css(top) + css(hor);
   if (key !== skyCache) { skyCache = key; $('view').style.background = `linear-gradient(${css(top)} 0%, ${css(hor)} 46%, ${css(hor)} 100%)`; }
   scene.fog.color.setRGB(...hor);
@@ -30,6 +31,7 @@ function updateSky() {
   skyBodies.sun.visible = skyBodies.moon.visible = false; body.visible = cycle;
   const phone = Math.min(1, camera.aspect * 1.6);
   body.position.set(lerp(A[6], B[6], t) * phone, lerp(A[7], B[7], t), -230);
+  duskSun(dusk);
 }
 /* lays a textured sheet between two distances along the road; `tile` is the length of one repeat */
 function laySurface(m, from, to, half, y, tile, width, ease) {
@@ -56,6 +58,8 @@ function updateRoad() {
   ground[1].visible = !!gap;
   if (gap) layGround(ground[1], gap[1], gap[1] + 320, 1.5);
   shapeRoad();
+  hideRoadInDesert();
+  updateDunes();
   updateCreek();
   updateCanyon();
   updateForest();
@@ -202,6 +206,12 @@ function toMenu() {
   previews = CHARS.map((n, i) => { const a = new Actor(modelOf(n)); a.name = n; a.mesh.position.set([1.05, .36, -.36, -1.05][i], 0, 0); a.mesh.rotation.y = PI + [.24, .08, -.08, -.24][i]; scene.add(a.mesh); return a; });
 }
 function pauseGame() { if (G.mode === 'play') { G.mode = 'paused'; Sound.pause(true); showScreen('pause'); } else if (G.mode === 'paused') { G.mode = 'play'; Sound.pause(false); showScreen(null); } }
+/* give up this run from the pause screen and go back to the main menu; a best score still counts */
+function quitRun() {
+  if (G.mode !== 'paused') return;
+  const score = Math.floor(G.score); if (!G.test && score > best) { best = score; store.set('best', best); }
+  Sound.pause(false); toMenu();
+}
 function toggles() {
   for (const el of document.querySelectorAll('[data-toggle]')) {
     const k = el.dataset.toggle, on = k === 'music' ? Sound.music : k === 'sfx' ? Sound.sfx : dayNight;
@@ -210,7 +220,7 @@ function toggles() {
 }
 function bind() {
   for (const k of CHARS) $('p-' + k).onclick = () => setCharacter(k);
-  $('start').onclick = $('again').onclick = play; $('cont').onclick = doContinue; $('tomenu').onclick = toMenu; $('resume').onclick = $('pausebtn').onclick = pauseGame;
+  $('start').onclick = $('again').onclick = play; $('cont').onclick = doContinue; $('tomenu').onclick = toMenu; $('resume').onclick = $('pausebtn').onclick = pauseGame; $('quit').onclick = quitRun;
   $('weapon').onclick = fire;
   for (const [loop, name] of [[0, 'First loop'], [1, 'Second loop (faster)']]) {
     const group = document.createElement('optgroup'); group.label = name;

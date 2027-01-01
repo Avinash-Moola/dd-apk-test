@@ -109,10 +109,10 @@ function spawnRow(d) {
 }
 /* all three lanes at once: every lane can still be passed, by jumping it or sliding under it */
 function fullRow(d, creek) {
-  const tribe = tribeNear(d), dead = deadNear(d), jumps = dead ? DEAD_JUMPS : tribe ? APACHE_JUMPS : onBoot() ? BOOT_JUMPS : creek ? ['netbarrel', 'fishcart', 'rods', 'wetrock', 'driftwood'] : ['fence', 'barrel', 'keg', 'firewood', 'tnt'];
+  const tribe = tribeNear(d), jumps = tribe ? APACHE_JUMPS : onBoot() ? BOOT_JUMPS : creek ? ['netbarrel', 'fishcart', 'rods', 'wetrock', 'driftwood'] : ['fence', 'barrel', 'keg', 'firewood', 'tnt'];
   const plan = pick([['j', 'j', 'j'], ['s', 's', 's'], ['s', 's', 'j'], ['j', 'j', 's']]).slice().sort(() => Math.random() - .5);
   plan.forEach((kind, i) => {
-    const lane = i - 1, t = kind === 'j' ? pick(jumps) : dead ? 'wreck' : tribe ? 'rack' : 'beam';
+    const lane = i - 1, t = kind === 'j' ? pick(jumps) : tribe ? 'rack' : 'beam';
     add('obstacle', t, lane, d, snowed(obstacleMesh(t, lane)), { h: OBST[t].h, duck: OBST[t].duck });
   });
 }
@@ -214,7 +214,7 @@ function sceneryItem(side, d, slot) {
 /* put a piece of scenery on the curve; fences also turn to follow it */
 function placeScenery(s) {
   const aside = G.rail && G.rail.side === s.side && s.slot !== 'near' && s.d > G.rail.from - 8 && s.d < G.rail.from + RAILLEN + 8;
-  s.mesh.position.set(s.x + curveX(s.d) + (aside ? s.side * 5.5 : 0), s.slot === 'near' || s.slot === 'pole' ? 0 : bankY(s.d, s.x), -s.d);
+  s.mesh.position.set(s.x + curveX(s.d) + (aside ? s.side * 5.5 : 0), s.slot !== 'pole' && deadNear(s.d) ? duneY(s.d, s.x) - .06 : s.slot === 'near' || s.slot === 'pole' ? 0 : bankY(s.d, s.x), -s.d);
   if (s.slot === 'near') { const dx = curveX(s.d + 5) - curveX(s.d - 5); s.mesh.rotation.y = -Math.atan2(dx, 10); s.mesh.scale.z = Math.hypot(10, dx) / 10; s.mesh.rotation.order = 'YXZ'; s.mesh.rotation.x = Math.atan2(hillY(s.d + 5) - hillY(s.d - 5), 10); }
   if (s.slot === 'pole') { const dx = curveX(s.d + POLE_GAP) - curveX(s.d); s.mesh.rotation.y = -Math.atan2(dx, POLE_GAP); s.mesh.scale.z = Math.hypot(POLE_GAP, dx) / POLE_GAP; s.mesh.rotation.order = 'YXZ'; s.mesh.rotation.x = Math.atan2(hillY(s.d + POLE_GAP) - hillY(s.d), POLE_GAP); }
 }
@@ -280,7 +280,7 @@ function updateScenery(step, time) {
     if (s.spin) s.spin.rotation.z = time * 1.5;
   }
   const show = !deadNear(60) && (onCanyonRoad() || onBoot() || (G.time % 110) < 40); for (const m of G.mesas) m.visible = show;
-  G.vultures.forEach((v, i) => { const a = time * .35 + i * 2.1; v.position.set(Math.cos(a) * (8 + i * 3), 14 + i * 2, -55 + Math.sin(a) * 9); v.rotation.y = -a; flap(v, time * .4 + i); v.visible = !deadNear(40); });
+  G.vultures.forEach((v, i) => { const a = time * .35 + i * 2.1; v.position.set(Math.cos(a) * (8 + i * 3), 14 + i * 2, -55 + Math.sin(a) * 9); v.rotation.y = -a; flap(v, time * .4 + i); v.visible = true; });
   updateRail(step);
   updateStreets(step, time);
 }
